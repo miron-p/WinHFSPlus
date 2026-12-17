@@ -1,0 +1,31 @@
+name: Mac HFS round trip
+on:
+  push:
+    branches: [test/mac-hfs-roundtrip]
+permissions:
+  contents: read
+jobs:
+  format:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - name: Create a journaled volume and seed a known file
+        run: |
+          set -euxo pipefail
+          hdiutil create -size 128m -layout NONE -fs 'JHFS+' -fsargs '-b 4096 -n c=4096' -volname TestMac -format UDRW seed.dmg
+          mkdir volume
+          hdiutil attach -nobrowse -mountpoint "$PWD/volume" seed.dmg
+          printf 'Original Mac data\n' > volume/Original.txt
+          shasum -a 256 volume/Original.txt
+          hdiutil detach "$PWD/volume"
+          dd if=seed.dmg of=original.img bs=1m count=128
+          hexdump -C -s 1024 -n 112 original.img
+          dev=$(hdiutil attach -imagekey diskimage-class=CRawDiskImage -readonly -nomount original.img | awk 'NR==1 {print $1}')
+          [[ "$dev" =~ ^/dev/disk[0-9]+$ ]]
+          sudo /sbin/fsck_hfs -fn "/dev/r$(basename "$dev")"
+          hdiutil detach "$dev"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-original
+          path: original.img
+          retention-days: 3
