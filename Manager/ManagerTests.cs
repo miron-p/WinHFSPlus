@@ -27,7 +27,7 @@ static class ManagerTests {
                 var other=new Source {Key="new-internal",Usb=false,Open=delegate {opened++;throw new Exception("USB filter missed");}};
                 attached.Add(other);f.Refresh(false);
                 Check(opened==0 && f.Items.Count==0,"baseline or filter");
-                var arrival=Source.Image();arrival.Demo=false;arrival.Usb=true;arrival.Key="new-usb";
+                var arrival=new Source {Key="new-usb",Usb=true,Caption="Test USB",Open=delegate {return new Disk(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"demo-mixed.img"),4096);}};
                 attached.Add(arrival);f.Refresh(false);
                 Check(f.Items.Count==3,"discovery");
                 Check(f.Items[1].Format=="exFAT" && f.Items[1].Native && !f.Items[1].Mounted,"exFAT ownership");

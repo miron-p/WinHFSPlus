@@ -10,14 +10,9 @@ sealed class Source {
     public string Key, Caption;
     public Func<Disk> Open;
     public Func<Dictionary<long,string>> Letters;
-    public bool Usb, Demo;
+    public bool Usb;
     public uint Number;
     public long Capacity;
-    public static Source Image() {
-        string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"demo-mixed.img");
-        return new Source { Key="sample",Caption="Demo image",Demo=true,
-            Open=delegate {return new Disk(path,4096);} };
-    }
     public static IEnumerable<Source> Physical() {
         foreach(Device d in Device.All()) {
             if(d.SystemDisk || d.Offline || d.Size<=0) continue;
@@ -49,7 +44,7 @@ sealed class Item : IDisposable {
         throw new IOException("No free drive letter. Use folder mounts.");
     }
     public void Mount(bool folder) {
-        if(!Supported) throw new NotSupportedException("MapleFS only mounts HFS+");
+        if(!Supported) throw new NotSupportedException("WinHFS+ only mounts HFS+");
         if(Mounted || Error!=null) return;
         var d=Source.Open();
         FileSystemHost h=null;
@@ -59,8 +54,8 @@ sealed class Item : IDisposable {
             var v=p.Load(d);
             if(v.Root.Name!=Name || v.Root.Created!=Created || v.Journaled!=Journaled)
                 throw new IOException("Volume changed. Scan again.");
-            string mount=folder ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Maple-"+Guid.NewGuid().ToString("N").Substring(0,8)) : FreeLetter();
-            h=new FileSystemHost(new Maple(v));
+            string mount=folder ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WinHFSPlus-"+Guid.NewGuid().ToString("N").Substring(0,8)) : FreeLetter();
+            h=new FileSystemHost(new WinHfs(v));
             // Elevated DOS drive mappings are isolated from the normal Explorer
             // token. Ask WinFsp to register the letter with Windows Mount Manager.
             bool global=!folder && new System.Security.Principal.WindowsPrincipal(
@@ -69,8 +64,8 @@ sealed class Item : IDisposable {
             int result=h.Mount(global ? @"\\.\"+mount : mount);
             if(result<0 && global) {
                 h.Dispose();
-                h=new FileSystemHost(new Maple(v));
-                mount=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Maple-"+Guid.NewGuid().ToString("N").Substring(0,8));
+                h=new FileSystemHost(new WinHfs(v));
+                mount=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WinHFSPlus-"+Guid.NewGuid().ToString("N").Substring(0,8));
                 folder=true;
                 result=h.Mount(mount);
             }
@@ -150,7 +145,7 @@ sealed class Fleet : IDisposable {
         var devices=inventory().ToList();
         if(Disk.CheckStop!=null) Disk.CheckStop();
         var now=new HashSet<string>(devices.Select(x=>x.Key));
-        foreach(var old in Items.Where(x=>!x.Source.Demo && !now.Contains(x.Source.Key)).ToList()) {
+        foreach(var old in Items.Where(x=>!now.Contains(x.Source.Key)).ToList()) {
             old.Dispose(); Items.Remove(old); Changed=true;
         }
         foreach(var src in devices) {

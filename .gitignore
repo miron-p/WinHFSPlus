@@ -7,7 +7,7 @@
 *.csv
 *.bin
 Session*
-Maple-*/
+WinHFSPlus-*/
 .vs/
 bin/
 obj/

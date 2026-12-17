@@ -51,7 +51,7 @@ static class Tests {
     public static void Run() {
         var b=Fixture(); DiskTests.Run(b);
         var v=new Volume(new MemoryStream(b,false),0);
-        var fs=new Maple(v);
+        var fs=new WinHfs(v);
         string path="\\docs\\Caf\u00e9.txt";
         object node,d,c=null; Info i; string s;
         Assert(fs.ReadDirectoryEntry(v.Root,null,null,null,ref c,out s,out i) && s=="Docs");

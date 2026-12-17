@@ -1464,7 +1464,7 @@ namespace Fsp.Interop
                 break;
             }
             IntPtr Module;
-            Module = IntPtr.Zero; // MapleFS: load only from registered WinFsp directory
+            Module = IntPtr.Zero; // WinHFS+: load only from registered WinFsp directory
             if (IntPtr.Zero == Module)
             {
                 DllPath = Microsoft.Win32.Registry.GetValue(RegPath, "InstallDir", null) as String;

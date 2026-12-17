@@ -89,26 +89,26 @@ static class MacTests {
         }
         for(int i=0;i<ids.Count;i+=2) e.Change(d=>d.Delete(ids[i]));
         e.Change(d=>d.Metadata(19,Volume.Resource,bytes));
-        e.Change(d=>d.Metadata(19,"org.maple.large",bytes));
+        e.Change(d=>d.Metadata(19,"org.winhfsplus.large",bytes));
         e.Change(d=>d.Metadata(19,Volume.Finder,finder));
-        e.Change(d=>d.Metadata(19,"org.maple.tag",tags));
-        e.Change(d=>d.Metadata(18,"org.maple.folder",tags));
+        e.Change(d=>d.Metadata(19,"org.winhfsplus.tag",tags));
+        e.Change(d=>d.Metadata(18,"org.winhfsplus.folder",tags));
         uint file=0;e.Change(d=>file=d.Create("\\data",false));
         e.Change(d=>d.Write(file,0,bytes));
         e.Change(d=>d.Move(19,"\\Moved",false));
         var after=new Volume(mem,0,mem.Length,true);
         after.EnsureChildren(after.Root);
         var map=after.Streams(after.Find("\\Moved").Id);
-        foreach(var name in new[]{Volume.Resource,"org.maple.large"}) {
+        foreach(var name in new[]{Volume.Resource,"org.winhfsplus.large"}) {
             Check(map[name].Runs.Count>8 && after.Read(map[name],0,bytes.Length).SequenceEqual(bytes),"fragmented "+name);
         }
         Check(after.ById(file).Runs.Count>8 && after.Read(after.ById(file),0,bytes.Length).SequenceEqual(bytes),"fragmented data");
         Check(after.Read(map[Volume.Finder],0,32).SequenceEqual(finder) &&
-            after.Read(map["org.maple.tag"],0,tags.Length).SequenceEqual(tags),"FinderInfo and inline");
-        e.Change(d=>d.Metadata(19,"org.maple.large",tags));
+            after.Read(map["org.winhfsplus.tag"],0,tags.Length).SequenceEqual(tags),"FinderInfo and inline");
+        e.Change(d=>d.Metadata(19,"org.winhfsplus.large",tags));
         e.Change(d=>d.Metadata(19,Volume.Resource,null));
         Check(!e.View.Streams(19).ContainsKey(Volume.Resource),"resource removal");
-        e.Change(d=>d.Metadata(18,"org.maple.folder",null));
+        e.Change(d=>d.Metadata(18,"org.winhfsplus.folder",null));
         e.Change(d=>d.Resize(file,42));e.Change(d=>d.Delete(file));
         e.Change(d=>d.Delete(19));
         for(int i=1;i<ids.Count;i+=2) e.Change(d=>d.Delete(ids[i]));

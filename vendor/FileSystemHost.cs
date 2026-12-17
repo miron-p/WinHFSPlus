@@ -41,7 +41,7 @@ namespace Fsp
         public FileSystemHost(FileSystemBase FileSystem)
         {
             _VolumeParams.Version = (UInt16)Marshal.SizeOf(_VolumeParams);
-            _VolumeParams.Flags = VolumeParams.UmFileContextIsFullContext | VolumeParams.ReadOnlyVolume; // MapleFS read-only build
+            _VolumeParams.Flags = VolumeParams.UmFileContextIsFullContext | VolumeParams.ReadOnlyVolume; // WinHFS+ read-only build
 #if WRITE_LAB
             // Only a dedicated lab mount of a newly created clone can enable writes.
             if (FileSystem is LabMount || FileSystem is TreeHost) _VolumeParams.Flags &= ~VolumeParams.ReadOnlyVolume;

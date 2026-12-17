@@ -8,7 +8,7 @@ using Info=Fsp.Interop.FileInfo;
 
 // The host is mounted with WinFsp's synchronized dispatcher. Handles keep a
 // catalog ID across commits, including renames of any ancestor.
-sealed class TreeHost : Maple {
+sealed class TreeHost : WinHfs {
     readonly TreeEditor editor;
     readonly byte[] acl;
     public TreeHost(TreeEditor e) : base(e.View) {

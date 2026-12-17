@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 using Fsp;
 using Info=Fsp.Interop.FileInfo;
 
-sealed class LabMount : Maple {
+sealed class LabMount : WinHfs {
     readonly Writer writer;
     readonly byte[] writable;
     public LabMount(Writer w) : base(w.Volume) {
@@ -64,7 +64,7 @@ static class Lab {
         return path;
     }
     static int Main(string[] a) {
-        Console.WriteLine("MapleFS Lab 0.9 | Experimental clone writes only\nWinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
+        Console.WriteLine("WinHFS+ Lab 0.9.1 | Experimental clone writes only\nWinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
         try {
             if(a.Length==0) {
                 var folder=AppDomain.CurrentDomain.BaseDirectory;

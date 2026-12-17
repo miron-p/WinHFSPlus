@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 
-partial class Maple {
+partial class WinHfs {
     // Streams are exposed by the read-only adapter only. Lab operations use
     // explicit metadata commands so a stream can never alias a writable data fork.
     IEnumerable<Entry> Visible(Entry file) {
@@ -13,7 +13,7 @@ partial class Maple {
     }
     Entry Lookup(string path) {
         int at=path.IndexOf(':');
-        if(at<0 || GetType()!=typeof(Maple)) return v.Find(path);
+        if(at<0 || GetType()!=typeof(WinHfs)) return v.Find(path);
         var e=v.Find(path.Substring(0,at));
         if(e==null) return null;
         string key=path.Substring(at+1);
@@ -25,7 +25,7 @@ partial class Maple {
             var entry=(Entry)node;
             var files=new List<Entry>();
             if(!entry.Directory) files.Add(entry);
-            if(GetType()==typeof(Maple)) files.AddRange(Visible(entry));
+            if(GetType()==typeof(WinHfs)) files.AddRange(Visible(entry));
             context=it=files.GetEnumerator();
         }
         if(!it.MoveNext()) {name=null;size=allocated=0;return false;}

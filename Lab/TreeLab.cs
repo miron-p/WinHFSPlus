@@ -33,7 +33,7 @@ static class TreeLab {
         Journal.Put(j,32,16384);Journal.Put(j,40,512);Journal.Put(j,36,Journal.Sum(j,44));
         j.CopyTo(b,36*block);
         var rows=new[]{
-            CatalogRow.New(2,1,"Maple Lab",true,3800000000),
+            CatalogRow.New(2,1,"WinHFS+ Lab",true,3800000000),
             CatalogRow.New(16,2,".journal",false,3800000000),
             CatalogRow.New(17,2,".journal_info_block",false,3800000000),
             CatalogRow.New(18,2,"Documents",true,3800000000),
@@ -41,7 +41,7 @@ static class TreeLab {
         };
         Journal.Put(rows[0].Body,4,3);Journal.Put(rows[3].Body,4,1);
         Fork(rows[1].Body,88,36,256,256*block);Fork(rows[2].Body,88,1,1,block);
-        var greeting=Encoding.UTF8.GetBytes("Welcome to MapleFS Lab.\r\n");
+        var greeting=Encoding.UTF8.GetBytes("Welcome to WinHFS+ Lab.\r\n");
         greeting.CopyTo(b,292*block);Fork(rows[4].Body,88,292,1,greeting.Length);
         CatalogTree.Build(rows,CatalogTree.Header(32,true),32).CopyTo(b,4*block);
         return b;

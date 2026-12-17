@@ -8,10 +8,10 @@ using Info=Fsp.Interop.FileInfo;
 using VI=Fsp.Interop.VolumeInfo;
 [assembly:System.Reflection.AssemblyFileVersion("2.1.0.0")]
 
-partial class Maple : FileSystemBase {
+partial class WinHfs : FileSystemBase {
     protected Volume v;
     readonly byte[] security;
-    public Maple(Volume volume) {
+    public WinHfs(Volume volume) {
         v=volume;
         var sd=new RawSecurityDescriptor("O:SYG:SYD:P(A;;FRFX;;;SY)(A;;FRFX;;;"+
             System.Security.Principal.WindowsIdentity.GetCurrent().User.Value+")");
@@ -32,8 +32,8 @@ partial class Maple : FileSystemBase {
         var h=(FileSystemHost)host;
         h.SectorSize=512; h.SectorsPerAllocationUnit=(ushort)(v.Block/512);
         h.VolumeCreationTime=Time(v.Root.Created); h.VolumeSerialNumber=v.Root.Created;
-        h.NamedStreams=GetType()==typeof(Maple);
-        h.CasePreservedNames=true; h.UnicodeOnDisk=true; h.FileSystemName="MapleHFS";
+        h.NamedStreams=GetType()==typeof(WinHfs);
+        h.CasePreservedNames=true; h.UnicodeOnDisk=true; h.FileSystemName="WinHFS+";
         h.FileInfoTimeout=1000; return 0;
     }
     public override int GetVolumeInfo(out VI info) {
@@ -81,12 +81,12 @@ partial class Maple : FileSystemBase {
         name=null; info=new Info(); return false;
     }
     static int Main(string[] a) {
-        Console.Error.WriteLine("MapleFS 0.9 | WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
+        Console.Error.WriteLine("WinHFS+ 0.9.1 | WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
         try {
             if(a.Length>0 && (a[0]=="metadata" || a[0]=="getattr" || a[0]=="mac-copy")) return Volume.MetadataCommand(a);
             if(a.Length==1 && a[0]=="test") { Tests.Run(); return 0; }
             if(a.Length==0 || a[0]=="scan" || a[0]=="scan-image" || a[0]=="mount-disk" || a[0]=="mount-partition") return Commands.Run(a.Length==0?new[]{"scan"}:a);
-            if(a.Length<2) throw new ArgumentException("Usage: MapleFS test | list IMAGE [OFFSET] | mount IMAGE M: [OFFSET] | extract IMAGE \\folder\\file DEST [OFFSET]");
+            if(a.Length<2) throw new ArgumentException("Usage: WinHFSPlus-CLI test | list IMAGE [OFFSET] | mount IMAGE M: [OFFSET] | extract IMAGE \\folder\\file DEST [OFFSET]");
             int count=a[0]=="list"?2:a[0]=="mount"?3:a[0]=="extract"?4:0;
             if(count==0 || a.Length<count || a.Length>count+1) throw new ArgumentException("Invalid arguments");
             if(a[1].StartsWith(@"\\") || a[1].StartsWith("//")) throw new ArgumentException("Local image files only");

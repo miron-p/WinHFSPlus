@@ -10,14 +10,14 @@ static class Commands {
         foreach(var p in parts) {
             if(p.Format!="HFS+") {
                 Console.WriteLine("  {0} partition {1} | {2} | {3:N2} GiB | {4}",p.Scheme,p.Number,p.Format,p.Length/1073741824.0,
-                    p.Native?"Windows-managed":"Not mounted by MapleFS");
+                    p.Native?"Windows-managed":"Not mounted by WinHFS+");
                 continue;
             }
             Console.Write("  {0} partition {1} | HFS+ | {2:N2} GiB",p.Scheme,p.Number,p.Length/1073741824.0);
             try {
                 var volume=p.Load(disk);
                 Console.WriteLine(" | {0} | {1}",volume.Root.Name,volume.Journaled?"journaled":"non-journaled");
-                Console.WriteLine("    .\\MapleFS.exe {0} {1} M:",command,p.Number);
+                Console.WriteLine("    .\\WinHFSPlus-CLI.exe {0} {1} M:",command,p.Number);
             } catch(Exception e) {Console.WriteLine(" | blocked: "+e.Message);}
         }
     }
@@ -30,7 +30,7 @@ static class Commands {
     }
     public static void Mount(Volume volume,string letter) {
         if(letter=="folder") {
-            letter=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"MapleFS-Mount");
+            letter=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WinHFSPlus-Mount");
             if(Directory.Exists(letter) || File.Exists(letter)) throw new IOException("Mount path already exists: "+letter);
         } else {
         if(!System.Text.RegularExpressions.Regex.IsMatch(letter,@"^[A-Za-z]:\z"))
@@ -39,7 +39,7 @@ static class Commands {
         if(DriveInfo.GetDrives().Any(x=>x.Name.StartsWith(letter,StringComparison.OrdinalIgnoreCase)))
             throw new IOException("Drive letter is in use.");
         }
-        using(var host=new FileSystemHost(new Maple(volume))) {
+        using(var host=new FileSystemHost(new WinHfs(volume))) {
             bool global=letter.Length==2 && new System.Security.Principal.WindowsPrincipal(
                 System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(
                 System.Security.Principal.WindowsBuiltInRole.Administrator);
@@ -81,7 +81,7 @@ static class Commands {
             using(var disk=new Disk(a[1],int.Parse(a[2]))) Select(disk,int.Parse(a[3]),a[4]);
             return 0;
         }
-        throw new ArgumentException("Usage: MapleFS scan [--usb] | mount-disk DISK PARTITION M: | scan-image IMAGE [SECTOR] | mount-partition IMAGE SECTOR PARTITION M:");
+        throw new ArgumentException("Usage: WinHFSPlus-CLI scan [--usb] | mount-disk DISK PARTITION M: | scan-image IMAGE [SECTOR] | mount-partition IMAGE SECTOR PARTITION M:");
     }
 }
 

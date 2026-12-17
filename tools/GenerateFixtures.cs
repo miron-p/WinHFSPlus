@@ -28,7 +28,7 @@ internal static class GenerateFixtures
             var finder = new byte[32];
             Encoding.ASCII.GetBytes("TEXTttxt").CopyTo(finder, 0);
             editor.Change(d => d.Metadata(19, Volume.Resource, resource));
-            editor.Change(d => d.Metadata(19, "org.maple.label", Encoding.UTF8.GetBytes("MapleFS metadata sample")));
+            editor.Change(d => d.Metadata(19, "org.winhfsplus.label", Encoding.UTF8.GetBytes("WinHFS+ metadata sample")));
             editor.Change(d => d.Metadata(19, Volume.Finder, finder));
             Save("metadata.img", stream.ToArray());
         }

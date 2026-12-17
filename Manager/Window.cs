@@ -23,7 +23,7 @@ sealed class Manager : Form {
     readonly float scale;
     Label footer,count;
     CheckBox auto,usb,folder;
-    Button scan,demo;
+    Button scan;
     bool busy,exiting,updating;
     volatile bool stopping;
     volatile string stage;
@@ -58,19 +58,18 @@ sealed class Manager : Form {
         fleet=model;test=testing;
         admin=testing || new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
         using(var g=Graphics.FromHwnd(IntPtr.Zero)) scale=testing?1f:g.DpiX/96f;
-        AutoScaleMode=AutoScaleMode.None; Font=Face(14); Text="MapleFS 0.9   •   Drive Manager";
+        AutoScaleMode=AutoScaleMode.None; Font=Face(14); Text="WinHFS+ 0.9.1   •   Drive Manager";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         BackColor=Paper;ClientSize=new Size(S(812),S(590));StartPosition=FormStartPosition.CenterScreen;
         var top=Place(this,new Panel {BackColor=Color.White},0,0,812,82);
         Place(top,new PictureBox {Image=Mark.Draw(S(46))},26,18,46,46);
-        TextAt(top,"MapleFS",85,9,180,38,26,Ink,true);
-        TextAt(top,"HFS+ drive manager   /   0.9",86,43,265,24,13,Muted);
+        TextAt(top,"WinHFS+",85,9,180,38,26,Ink,true);
+        TextAt(top,"Mac drives in Windows Explorer",86,43,265,24,13,Muted);
         var badge=TextAt(top,"READ ONLY",654,25,130,32,12,Green,true);
         badge.BackColor=Color.FromArgb(222,244,235);badge.TextAlign=ContentAlignment.MiddleCenter;
         TextAt(this,"Volumes",26,99,135,39,23,Ink,true);
-        count=TextAt(this,"",160,104,300,32,14,Muted);
-        demo=ActionAt(this,"Load demo",462,101,132,false,LoadDemo);
+        count=TextAt(this,"",168,104,420,32,14,Muted);
         scan=ActionAt(this,admin?"Scan drives":"Run as admin",605,101,179,true,Scan);
         Place(this,rows,26,154,758,242);
         rows.FlowDirection=FlowDirection.TopDown; rows.WrapContents=false;rows.AutoScroll=true;
@@ -80,7 +79,7 @@ sealed class Manager : Form {
         usb=Option(panel,"USB only",306,11,137);usb.Checked=true;
         folder=Option(panel,"Use folders instead of letters",470,11,280);
         TextAt(panel,"Auto-mount starts with the next connection. Existing drives stay as they are.",17,41,724,26,14,Muted);
-        TextAt(panel,"Closing this window keeps MapleFS in the tray. Choose Exit there to unmount all volumes.",17,67,724,24,13,Muted);
+        TextAt(panel,"Closing this window keeps WinHFS+ in the tray. Choose Exit there to unmount all volumes.",17,67,724,24,13,Muted);
         footer=TextAt(this,"",25,523,759,27,13,Muted);
         var credit=Place(this,new LinkLabel {Text="WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos",Font=Face(12),
             LinkColor=Muted,ActiveLinkColor=Green,LinkBehavior=LinkBehavior.HoverUnderline},26,557,558,24);
@@ -93,21 +92,21 @@ sealed class Manager : Form {
         tray.Icon=Icon;tray.ContextMenuStrip=menu;
         tray.DoubleClick+=delegate {Reveal();};
         timer.Tick+=delegate {
-            if(!busy && (fleet.Automatic || fleet.Items.Any(i=>!i.Source.Demo && i.Mounted)))
+            if(!busy && (fleet.Automatic || fleet.Items.Any(i=>i.Mounted)))
                 Work(null,delegate {fleet.Refresh(false);});
         };
         pulse.Tick+=delegate {
             if(busy) Status((stopping?"Cancelling after the current read":stage)+"   ·   "+elapsed.Elapsed.TotalSeconds.ToString("0.0")+" s");
         };
         FormClosing+=ClosingWindow;
-        Render();Status(admin?"Ready. Scan when your drives are idle.":"Run as administrator for physical drives. You can try the demo without elevation.");
+        Render();Status(admin?"Ready. Scan when your drives are idle.":"Administrator access is required to scan physical drives.");
         if(!testing) {tray.Visible=true; timer.Start();}
     }
     void Status(string s) {footer.Text=s;tips.SetToolTip(footer,s);}
     void Reveal() {Show();WindowState=FormWindowState.Normal;Activate();}
     void Notify(string msg) {
         Status(msg);
-        if(!Visible && !test) tray.ShowBalloonTip(3500,"MapleFS",msg,ToolTipIcon.Info);
+        if(!Visible && !test) tray.ShowBalloonTip(3500,"WinHFS+",msg,ToolTipIcon.Info);
     }
     void SetAuto(bool enabled) {
         if(enabled) Work("Watching for new drives.",fleet.Enable);
@@ -115,13 +114,11 @@ sealed class Manager : Form {
     }
     void Scan() {
         if(admin) { Work("Scan complete.",delegate {fleet.Refresh(true);},true);return; }
-        if(fleet.Items.Any(i=>i.Mounted)) {Status("Unmount the demo before restarting as administrator.");return;}
         try {
             var p=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--admin") {UseShellExecute=true,Verb="runas"});
             if(p!=null) {exiting=true;Close();}
         } catch(Exception e) {Status(e.Message);}
     }
-    void LoadDemo() {Work("Demo loaded. No physical drives were scanned.",delegate {fleet.Inspect(Source.Image(),false);});}
     void Toggle(Item item) {
         if(item.Mounted) Work("Unmounted "+item.Name+".",item.Dispose);
         else Work("Mounted "+item.Name+" read-only.",delegate {item.Mount(fleet.Folder);});
@@ -155,13 +152,13 @@ sealed class Manager : Form {
         pulse.Stop();elapsed.Stop();
         if(scanning) {
             scan.Text="Scan drives";
-            int ready=fleet.Items.Count(i=>i.Supported && i.Error==null && !i.Source.Demo);
+            int ready=fleet.Items.Count(i=>i.Supported && i.Error==null);
             int blocked=fleet.Items.Count(i=>i.Error!=null);
             string result=ready+" HFS+ ready, "+fleet.Items.Count(i=>i.Native)+" Windows, "+blocked+" blocked";
             if(error==null) success=result+"   ·   "+elapsed.Elapsed.TotalSeconds.ToString("0.0")+" s";
             var mounted=fleet.Items.FirstOrDefault(x=>x.Mounted);
             if(mounted!=null) success+="   ·   "+mounted.Target;
-            Text="MapleFS 0.9   •   "+(error==null?success:"Stopped: "+error);
+            Text="WinHFS+ 0.9.1   •   "+(error==null?success:"Stopped: "+error);
         }
         busy=false;Cursor=Cursors.Default;
         if(error!=null || success!=null || fleet.Changed) Render(); else ControlsEnabled(true);
@@ -170,12 +167,12 @@ sealed class Manager : Form {
         else if(fleet.Changed) {
             var added=fleet.Items.Where(x=>x.Mounted && !before.Contains(x)).Select(i=>i.Name+" at "+i.Target).ToArray();
             if(added.Length>0) Notify("Mounted "+string.Join(", ",added));
-            else if(fleet.Items.Any(x=>x.Error!=null)) Notify("A volume needs attention. Open MapleFS for details.");
+            else if(fleet.Items.Any(x=>x.Error!=null)) Notify("A volume needs attention. Open WinHFS+ for details.");
             else Notify("Connected drives updated.");
         }
     }
     void ControlsEnabled(bool on) {
-        rows.Enabled=scan.Enabled=folder.Enabled=on; demo.Enabled=on && !fleet.Items.Any(i=>i.Source.Demo);
+        rows.Enabled=scan.Enabled=folder.Enabled=on;
         auto.Enabled=on && admin;usb.Enabled=on && admin;menu.Enabled=on;
     }
     void Render() {
@@ -197,23 +194,23 @@ sealed class Manager : Form {
                 }
             };
             TextAt(blank,"No volumes listed",20,94,714,36,21,Ink,true).TextAlign=ContentAlignment.MiddleCenter;
-            TextAt(blank,admin?"Scan for HFS+ drives or load the sample image.":"Load the demo, or run as administrator to scan physical drives.",20,134,714,30,15,Muted).TextAlign=ContentAlignment.MiddleCenter;
-            TextAt(blank,"MapleFS reads HFS+ only. Windows manages exFAT and NTFS.",20,166,714,24,13,Muted).TextAlign=ContentAlignment.MiddleCenter;
+            TextAt(blank,admin?"Connect a drive and select Scan drives.":"Run as administrator to scan connected drives.",20,134,714,30,15,Muted).TextAlign=ContentAlignment.MiddleCenter;
+            TextAt(blank,"WinHFS+ reads HFS+ only. Windows manages exFAT and NTFS.",20,166,714,24,13,Muted).TextAlign=ContentAlignment.MiddleCenter;
         }
         foreach(var i in fleet.Items) {
             var p=new Panel {Width=S(width),Height=S(78),Margin=new Padding(0,0,0,1),BackColor=Color.White};
             rows.Controls.Add(p);
-            var tag=TextAt(p,i.Source.Demo?"IMG":i.Source.Usb?"USB":"DISK",14,16,50,46,12,Green,true);
+            var tag=TextAt(p,i.Source.Usb?"USB":"DISK",14,16,50,46,12,Green,true);
             tag.TextAlign=ContentAlignment.MiddleCenter;tag.BackColor=Paper;
             TextAt(p,i.Name,77,9,width-415,29,17,Ink,true);
             string details="Partition "+i.Index+"   ·   "+i.Source.Caption+"   ·   "+(i.Journaled?"Journaled HFS+":i.Format)+"   ·   "+
                 (i.Size<1048576?(i.Size/1024)+" KiB":(i.Size/1073741824d).ToString("0.##")+" GiB");
-            var sub=TextAt(p,i.Error??details,77,39,width-104,26,13,i.Error==null?Muted:Color.Firebrick);
+            var sub=TextAt(p,i.Error??details,77,46,width-104,24,13,i.Error==null?Muted:Color.Firebrick);
             tips.SetToolTip(sub,sub.Text);
             if(i.Error!=null) {TextAt(p,"Blocked",width-109,9,94,30,14,Color.Firebrick,true);continue;}
             if(!i.Supported) {
                 if(i.Native && i.Target!=null) {
-                    TextAt(p,i.Target+"   Windows",width-252,9,135,30,14,Muted,true);
+                    TextAt(p,i.Target+"   Windows",width-252,9,120,30,14,Muted,true);
                     ActionAt(p,"Open",width-121,7,108,false,delegate {Browse(i);});
                 } else TextAt(p,i.Native?"Managed by Windows":"Unsupported",width-185,9,174,30,14,Muted,true);
                 continue;
@@ -227,9 +224,9 @@ sealed class Manager : Form {
             } else ActionAt(p,"Mount",width-121,7,108,true,delegate {Toggle(i);});
         }
         rows.ResumeLayout(); ControlsEnabled(true);
-        tray.Text="MapleFS  ·  "+mounted+" mounted"+(fleet.Automatic?"  ·  Auto on":"");
+        tray.Text="WinHFS+  ·  "+mounted+" mounted"+(fleet.Automatic?"  ·  Auto on":"");
         menu.Items.Clear();
-        menu.Items.Add("Show MapleFS",null,delegate {Reveal();});
+        menu.Items.Add("Show WinHFS+",null,delegate {Reveal();});
         menu.Items.Add(admin?"Scan drives":"Run as administrator",null,delegate {if(!busy) Scan();});
         var toggle=new ToolStripMenuItem("Auto-mount new drives") {Checked=fleet.Automatic,Enabled=admin};
         toggle.Click+=delegate {if(!busy) SetAuto(!fleet.Automatic);};menu.Items.Add(toggle);
@@ -239,13 +236,13 @@ sealed class Manager : Form {
             menu.Items.Add("Unmount "+i.Name,null,delegate {if(!busy) Toggle(i);});
         }
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit MapleFS",null,delegate {if(!busy){exiting=true;Close();}});
+        menu.Items.Add("Exit WinHFS+",null,delegate {if(!busy){exiting=true;Close();}});
     }
     void ClosingWindow(object sender,FormClosingEventArgs e) {
         if(!exiting && e.CloseReason==CloseReason.UserClosing) {e.Cancel=true;Hide();return;}
         if(busy && e.CloseReason==CloseReason.UserClosing) {e.Cancel=true;exiting=false;return;}
-        if(exiting && fleet.Items.Any(x=>x.Mounted) && MessageBox.Show(this,"Unmount all MapleFS volumes and exit? Close files on these volumes first.",
-            "MapleFS",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK) {e.Cancel=true;exiting=false;return;}
+        if(exiting && fleet.Items.Any(x=>x.Mounted) && MessageBox.Show(this,"Unmount all WinHFS+ volumes and exit? Close files on these volumes first.",
+            "WinHFS+",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK) {e.Cancel=true;exiting=false;return;}
         timer.Stop();tray.Visible=false;
         if(!busy) fleet.Dispose();
     }
@@ -274,9 +271,10 @@ sealed class Manager : Form {
         return ManagerTests.Run();
 #else
         bool first;
+        // Keep the 0.9.1 mutex so an older manager cannot claim the same drive twice.
         using(var gate=new System.Threading.Mutex(true,@"Local\MapleFS.Manager.09."+WindowsIdentity.GetCurrent().User.Value+
             (new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)?".admin":".user"),out first)) {
-            if(!first) { MessageBox.Show("MapleFS is already running. Double-click its green leaf in the system tray.","MapleFS");return 0; }
+            if(!first) { MessageBox.Show("WinHFS+ is already running. Double-click its silver drive icon with a green plus in the system tray.","WinHFS+");return 0; }
             using(var form=new Manager(new Fleet(Source.Physical))) {
                 if(form.admin && args.Length==5 && args[0]=="--mount-usb") form.Shown+=delegate {
                     form.Work("USB check complete.",delegate {
