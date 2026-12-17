@@ -1,4 +1,4 @@
-# WinHFS+ 0.9.1 • Mac metadata and large volumes
+# WinHFS+ 0.10 preview • Mac metadata and large volumes
 
 ## What the drive shows
 
@@ -31,7 +31,7 @@ The export rejects existing output names, unsupported streams, names above 127 U
 * The large-volume test uses a memory-backed sparse stream with a 12 TiB logical size. It places data at block 0x90000000 with 4096-byte blocks, edits a file above the 4 GiB offset, grows it and checks the allocation bitmap and data after reopening. It does not create a 12 TiB disk file. It is an addressing test, not a sustained throughput or million-file benchmark.
 * Fragmentation tests force overflow records for both forks and continuation records for attributes. They check names, data, replacement, rename, release and space accounting. Live WinFsp tests compared both Windows streams with source bytes. A separate parser checked the exported AppleDouble offsets and bytes. Restoration by Finder is unverified.
 * Read-only checks used raw HFS+ partitions extracted offline from the public [Rectangle 2.0.6 release](https://github.com/rxhanson/Rectangle/releases/tag/v2.0.6) and [Clipy 1.4.2 release](https://github.com/Clipy/Clipy/releases/tag/1.4.2). The scanner found 3 and 383 attribute records respectively. The Rectangle root FinderInfo and Clipy root com.apple.provenance bytes matched independent raw-record reads. Both samples were non-journaled. No third-party image is bundled. Direct DMG decoding is not part of WinHFS+.
-* Physical USB browsing was verified. Mac journal replay and filesystem checks by macOS remain unverified. Only the lab build can write, on new disposable image copies. It still has restricted catalog, journal and volume geometry requirements. Cloning a large image needs comparable free space and time. Physical drive access is read-only.
+* Physical USB browsing was verified. A generated Mac image passed fsck_hfs after clean unmount. Mac journal replay remains unverified. The manager and lab can write to new disposable image copies. It still has restricted catalog, journal and volume geometry requirements. Cloning a large image needs comparable free space and time. Physical drive access is read-only.
 * This build targets HFS+ v4 (Mac OS Extended). APFS is a different filesystem. WinHFS+ recognizes its signature and does not mount it.
 
 ## Format references

@@ -10,6 +10,7 @@ using VI=Fsp.Interop.VolumeInfo;
 
 partial class WinHfs : FileSystemBase {
     protected Volume v;
+    public volatile bool HideMacFiles=false;
     readonly byte[] security;
     public WinHfs(Volume volume) {
         v=volume;
@@ -75,13 +76,14 @@ partial class WinHfs : FileSystemBase {
         if(it==null) {v.EnsureChildren(e);context=it=e.Children.GetEnumerator();}
         while(it.MoveNext()) {
             var item=it.Current;
+            if(HideMacFiles && item.Value.MacHidden) continue;
             if(marker!=null && StringComparer.OrdinalIgnoreCase.Compare(item.Key,marker)<=0) continue;
             name=item.Key; info=Stat(item.Value); return true;
         }
         name=null; info=new Info(); return false;
     }
     static int Main(string[] a) {
-        Console.Error.WriteLine("WinHFS+ 0.9.1 | WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
+        Console.Error.WriteLine("WinHFS+ 0.10 preview | WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
         try {
             if(a.Length>0 && (a[0]=="metadata" || a[0]=="getattr" || a[0]=="mac-copy")) return Volume.MetadataCommand(a);
             if(a.Length==1 && a[0]=="test") { Tests.Run(); return 0; }

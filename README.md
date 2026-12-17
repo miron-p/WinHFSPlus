@@ -1,6 +1,6 @@
 <img align="left" src="Manager/WinHFSPlus.png" width="80" alt="">
 
-# WinHFS+ 0.9.1
+# WinHFS+ 0.10 preview
 
 **Mac drives in Windows Explorer** · Windows 11 x64
 
@@ -9,6 +9,14 @@ Mount clean, journaled HFS+ volumes read-only and copy files to Windows. Windows
 This unsigned preview is for trusted media. Install [WinFsp](https://winfsp.dev/) 2.1 or later in the 2.x series before mounting. WinHFS+ adds no service of its own.
 
 ![WinHFS+ Drive Manager with simulated HFS+ and exFAT partitions](Manager/DriveManager.png)
+
+## Mount options
+
+**Physical drives** stay read-only. Run as administrator, scan, then select Mount. Each HFS+ row has a **Hide Mac hidden files** checkbox, enabled by default. It filters names beginning with a dot and entries marked invisible in Finder. Press F5 in Explorer to refresh an open folder. Filtering affects listings only. It never deletes data or changes disk attributes. Journal internals and unsupported private metadata remain excluded.
+
+**Image files** are available when running without administrator privileges. Select **Mount image...** and choose **Read-only** or **Read/write on a new copy (experimental)**. Use a trusted raw HFS+ .img, choose an unused output filename and allow enough space for a full copy. The writer opens the original read-only and refuses to overwrite an existing destination. Use Unmount before inspecting the result. To edit again, use the modified image as input to another new copy. No physical or automatic mount can enable writing.
+
+[Mac round trip](https://github.com/miron-p/WinHFSPlus/actions/runs/50181680982) checked one fresh 128 MiB journaled volume. A Windows runner mounted a clone, wrote and moved a 700,123-byte file, deleted another file, unmounted, then reopened and verified the image. A Mac runner passed fsck_hfs -fn and compared file bytes after a read-only remount. Tests cover a clean unmount. Power loss, journal replay by macOS, larger real-world catalogs and physical writes remain unverified.
 
 ## Building from source
 
@@ -40,13 +48,13 @@ The last command exports a regular file and an AppleDouble companion, ._Welcome.
 
 ## Experimental writes on image copies
 
-The graphical manager and WinHFSPlus-CLI.exe remain read-only. Double-click **WinHFSPlus-Lab.exe** to mount a new disposable copy of workspace.img. Open the drive letter shown in the console in Explorer, then create, resize, move, rename and delete test files and folders. Close all open files and press Enter in the lab console to unmount. Your copy remains beside the executable as Session-*.img. Each launch creates a fresh session.
+The CLI and all physical mounts remain read-only. Double-click **WinHFSPlus-Lab.exe** to mount a new disposable copy of workspace.img. Open the drive letter shown in the console in Explorer, then create, resize, move, rename and delete test files and folders. Close all open files and press Enter in the lab console to unmount. Your copy remains beside the executable as Session-*.img. Each launch creates a fresh session.
 
 See the [WinHFS+ Lab guide](Lab/README.md) for copy and resume commands, image limits and tests. No physical or auto-mounted volume has write support.
 
 ## Start the drive manager
 
-Double-click **WinHFSPlus.exe**. The manager starts idle. It does not install a service, change login settings or scan physical disks at launch. Settings apply to this session only.
+Double-click **WinHFSPlus.exe**. The manager starts idle. It does not install a service, change login settings or scan physical disks at launch. Visibility is stored per Windows user under HKCU\\Software\\WinHFSPlus\\Visibility, keyed by volume identity, creation date and partition offset. Exact clones can share a preference. Other settings apply to this session only.
 
 * **Run as admin** restarts the manager with a Windows elevation prompt. This is needed for raw disk reads. **Scan drives** checks already connected disks and leaves mounting up to you. Each partition has its own row. A blocked or unsupported volume is not mounted.
 * **Auto-mount new drives** is off by default. Enable it before connecting a trusted disk. The manager checks for newly attached disks approximately every six seconds while running. The initial inventory records device identities without opening disks. **USB only** filters automatic arrivals, not manual scans. Turn it off to include other non-system drives. Existing disks are not automatically mounted. Manual unmount lasts until reconnection or a manual mount. If a device fails to appear, use Scan drives.
@@ -123,7 +131,7 @@ The program reads the HFS+ header 1024 bytes after that start. Use scan-image an
 * No HFSX, APFS, encryption, transparent Mac compression, hard link resolution or symlink traversal. The extents tree must fit its own initial extents. Unsupported records may be hidden or inaccessible. Windows case folding and normalization can differ from macOS. Name collisions stop loading.
 * The old fixed catalog counts were removed. Read-only mounts cache visited folders and metadata in memory. Very large folders can still take time. Offline list and lab commands still load the full catalog. Do not rely on this preview for backups or data recovery.
 * Tests include synthetic structures, direct WinFsp callbacks and CLI extraction. Windows 11 Explorer displayed the demo root and Docs folder contents with WinFsp 2.2.26323. The mounted file matched the extracted file by SHA-256. Version 0.2 uses file-specific read and execute permissions to fix access denied on mount. Read-only metadata checks also used raw HFS+ partitions extracted from two public Mac release images.
-* Next milestones include more real Mac test volumes, physical USB testing and independent macOS validation of the experimental writer.
+* Further testing should cover more Mac volumes and recovery after interrupted writes.
 
 ## Rebuild and license
 

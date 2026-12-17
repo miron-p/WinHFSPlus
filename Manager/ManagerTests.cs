@@ -16,8 +16,34 @@ static class ManagerTests {
             }
         }
     }
+    static void CheckImages(string source) {
+        string copy=Path.GetFullPath("test-"+Guid.NewGuid().ToString("N")+".img");
+        using(var fleet=new Fleet(delegate {throw new Exception("Unexpected disk scan");})) {
+            var a=new Item();
+            fleet.Items.Add(a);
+            a.OpenImage(source,copy);
+            Check(a.HideMacFiles && a.Writable,"default visibility");
+            Directory.CreateDirectory(a.Target+".Spotlight-V100");
+            File.WriteAllText(a.Target+".DS_Store","hidden");
+            File.WriteAllText(a.Target+"Visible.txt","kept");
+            Check(Directory.GetFileSystemEntries(a.Target,".*").Length==0,"hidden entries");
+            Preview(fleet,"image");
+            a.SetHidden(false);
+            Check(Directory.GetDirectories(a.Target).Length>0 && Array.Exists(Directory.GetFiles(a.Target),p=>p.EndsWith(".DS_Store")),"visibility update");
+            a.Dispose();
+            var b=new Item();
+            fleet.Items.Add(b);
+            b.OpenImage(copy,null);
+            Check(!b.HideMacFiles && !b.Writable && Array.Exists(Directory.GetDirectories(b.Target),p=>p.EndsWith(".Spotlight-V100")),"saved after remount");
+            Check(File.ReadAllText(b.Target+"Visible.txt")=="kept","persisted data");
+            b.SetHidden(true);
+            Check(!Array.Exists(Directory.GetFiles(b.Target),p=>p.EndsWith(".DS_Store")),"hide again");
+            Console.WriteLine("PASS: new writable image, dotfile and folder filter, live updates and persisted setting on read-only remount");
+        }
+    }
     public static int Run() {
         try {
+            if(File.Exists("original.img")) try {CheckImages("original.img");} finally {Item.ClearTestSettings();}
             var attached=new List<Source>();
             int opened=0;
             attached.Add(new Source { Key="existing",Usb=true,Open=delegate {opened++;throw new Exception("Unexpected access");}});
@@ -34,6 +60,10 @@ static class ManagerTests {
                 Check(f.Items[2].Mounted && f.Items[2].Target!=f.Items[0].Target,"second HFS+");
                 var item=f.Items[0];
                 Check(item.Mounted,"auto mount "+item.Error);
+                Check(item.HideMacFiles && f.Items[2].HideMacFiles,"default for both partitions");
+                item.SetHidden(false);
+                Check(f.Items[2].HideMacFiles,"sibling visibility unaffected");
+                item.SetHidden(true);
                 Preview(f,"mounted");
                 var path=Path.Combine(item.Target,"Docs","Caf\u00e9.txt");
                 var b=File.ReadAllBytes(path);
@@ -52,12 +82,20 @@ static class ManagerTests {
                 Check(File.Exists(Path.Combine(item.Target,"Docs","Caf\u00e9.txt")),"folder mount");
                 root=item.Target;attached.Remove(arrival);f.Refresh(false);
                 Check(f.Items.Count==0 && !Directory.Exists(root),"removal");
+                attached.Add(arrival); f.Refresh(false);
+                Check(f.Items[0].HideMacFiles && f.Items[2].HideMacFiles,"restored after reconnect");
+                f.Items[0].SetHidden(false);
+                attached.Remove(arrival);f.Refresh(false);
+                attached.Add(arrival);f.Refresh(false);
+                Check(!f.Items[0].HideMacFiles && f.Items[2].HideMacFiles,"distinct persisted settings after reconnect");
+                attached.Remove(arrival);f.Refresh(false);
                 f.Disable();attached.Add(arrival);f.Refresh(false);
                 Check(f.Items.Count==0 && opened==0,"disable");
                 Console.WriteLine("PASS: tray close / restore, mixed volumes, Windows letter, baseline, USB filter, arrival, read, write denial, manual unmount, folder, removal, disable");
             }
             return 0;
         } catch(Exception e) {Console.WriteLine(e);return 1;}
+        finally {Item.ClearTestSettings();}
     }
 }
 #endif

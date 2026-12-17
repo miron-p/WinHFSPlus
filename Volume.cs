@@ -6,7 +6,8 @@ using System.Collections.Generic;
 sealed class Entry {
     public uint Id, Parent, Created, Modified;
     public string Name;
-    public bool Directory, Unsupported;
+    public bool Directory, Unsupported, Invisible;
+    public bool MacHidden {get{return Invisible || Name.StartsWith(".",StringComparison.Ordinal);}}
     public long Size,Mapped,InlineAt=-1;
     public byte[] Inline;
 #if WRITE_LAB
@@ -26,6 +27,7 @@ sealed partial class Volume {
     public long Capacity, Free, Block;
     public int Skipped;
     public bool Journaled;
+    public string VolumeId;
     public Entry Root { get { lock(indexLock) return nodes[2]; } }
 
     static int U16(byte[] b,int i) { return b[i]*256+b[i+1]; }
@@ -66,6 +68,9 @@ sealed partial class Volume {
         Require(Block>=512 && Block<=1048576 && (Block&(Block-1))==0 &&
             total>=4096 && total<=Capacity && U32(h,48)<=U32(h,44),"Invalid volume geometry");
         Capacity=total; Free=Block*U32(h,48);
+        // The last eight FinderInfo bytes identify the HFS+ volume across drive letters.
+        VolumeId=BitConverter.ToString(h,104,8).Replace("-","");
+        if(VolumeId=="0000000000000000") VolumeId=U32(h,16).ToString("X8")+"-"+total.ToString("X");
         Journaled=(flags & 8192)!=0;
         if(Journaled) CheckJournal(U32(h,12));
         LoadExtentTree(h);
@@ -142,6 +147,7 @@ sealed partial class Volume {
                 if(type==3 || type==4) return null;
                 Require((type==1 || type==2) && p+(type==1?88:248)<=end,"Bad catalog record");
                 var e=new Entry { Directory=type==1, Parent=U32(b,start+2), Id=U32(b,p+8),
+                    Invisible=(U16(b,p+56)&0x4000)!=0,
                     Created=U32(b,p+12), Modified=U32(b,p+16),
                     Name=new UnicodeEncoding(true,false,true).GetString(b,start+8,chars*2).Normalize() };
 #if WRITE_LAB

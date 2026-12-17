@@ -63,6 +63,15 @@ static class Tests {
             Assert(fs.Read(node,d,buf,511,16,out n)==0 && n==6 && Marshal.PtrToStringAnsi(buf,6)=="!hello");
             Assert(fs.Read(node,d,buf,517,1,out n)<0 && n==0);
         } finally { Marshal.FreeHGlobal(buf); }
+        var hidden=Fixture();
+        Put(hidden,Record(hidden,130,"Docs",2,16,true)+56,0x4000,2);
+        var hv=new Volume(new MemoryStream(hidden,false),0);
+        var filtered=new WinHfs(hv){HideMacFiles=true};
+        c=null;
+        Assert(!filtered.ReadDirectoryEntry(hv.Root,null,null,null,ref c,out s,out i));
+        filtered.HideMacFiles=false;c=null;
+        Assert(filtered.ReadDirectoryEntry(hv.Root,null,null,null,ref c,out s,out i) && s=="Docs");
+        Console.WriteLine("PASS | Finder invisible folder and visibility toggle");
         b[1030]=32; Reject(b,"dirty");
         b=Fixture(); Journal(b,true); Reject(b,"replay");
         b=Fixture(); b[12324]^=1; Reject(b,"checksum");

@@ -1,4 +1,4 @@
-# WinHFS+ Lab 0.9.1 • Writable image workspace
+# WinHFS+ Lab 0.10 preview • Writable image workspace
 
 ## Try it in Explorer
 
@@ -41,10 +41,10 @@ Use com.apple.ResourceFork for a resource fork or com.apple.FinderInfo for a 32-
 
 ## Workspace limits and tests
 
-* workspace.img is a synthetic 4 MiB volume with roughly 2.76 MiB available. The workspace engine supports a strict subset of raw journaled HFS+ v4 images with 4096-byte allocation blocks, 4096-byte catalog nodes, 512-byte journal sectors, matching headers and a single catalog node map. It requires a clean internal journal, an exact allocation accounting check and supported catalog flags and filenames. The 128 MiB volume limit is removed. A clone is still a full copy. Check available disk space first.
+* workspace.img is a synthetic 4 MiB volume with roughly 2.76 MiB available. The workspace engine supports a strict subset of raw journaled HFS+ v4 images with 4096-byte allocation blocks, 4096-byte catalog nodes, 512-byte journal sectors, matching structural header fields and a single catalog node map. It requires a clean internal journal, an exact allocation accounting check and supported catalog flags and filenames. The 128 MiB volume limit is removed. A clone is still a full copy. Check available disk space first.
 * Forks can extend past eight runs using the extents overflow tree. Large attributes use their own continuation records. The catalog tree is repacked inside a fixed preallocated fork, including key, thread, index, sibling, bitmap and valence updates. Catalog capacity or the size of one journal transaction can limit an operation before the disk fills. The catalog writer supports one header-node bitmap (up to 30,720 catalog nodes). Existing auxiliary trees must have compatible headers and enough space. The workspace uses printable ASCII and decomposable Latin names with combining marks. It does not implement full Apple Unicode collation, Mac ownership enforcement, hard links, extended Windows attributes or ACL changes.
 * New blocks are initialized before publication. Changes to live data and metadata pass through the journal. WinFsp writes are divided into chunks of up to 256 KiB. File saves, recursive copies and multi-step Windows actions are not atomic as a whole. Pending journals are refused. No general recovery tool is included.
-* Run .\WinHFSPlus-Lab.exe test for the in-memory tests. These cover allocation, fragmented extension, zeroing, deletion, replacement, subtree moves, name collisions, free-space rejection, catalog splitting and collapsing, and interrupted resizes. Live WinFsp checks used Windows file APIs on copies, including independent hash comparison after a 700,123-byte copy and unmount. No physical or macOS validation has been performed.
+* Run .\WinHFSPlus-Lab.exe test for the in-memory tests. These cover allocation, fragmented extension, zeroing, deletion, replacement, subtree moves, name collisions, free-space rejection, catalog splitting and collapsing, and interrupted resizes. Live WinFsp checks used Windows file APIs on copies, including independent hash comparison after a 700,123-byte copy and unmount. A fresh macOS image passed the [round trip](https://github.com/miron-p/WinHFSPlus/actions/runs/50181680982). No physical writes have been attempted.
 
 ## Legacy fixed-length patch experiment
 
@@ -80,7 +80,7 @@ Close all handles, press Enter in the first terminal, then use the read-only CLI
 
 ## Fixed-length patch limits
 
-* Only the lab build includes the transaction writer. The code accepts local .img files containing a raw HFS+ v4 volume at offset zero. It requires a clean internal journal, matching primary and alternate volume headers, a 512-byte journal sector and extents it can validate. Many real volumes will be rejected. Use trusted synthetic data only. Do not write a modified image back to a real disk.
+* This fixed-length patch command is specific to the lab. The code accepts local .img files containing a raw HFS+ v4 volume at offset zero. It requires a clean internal journal, matching primary and alternate volume headers, a 512-byte journal sector and extents it can validate. Many real volumes will be rejected. Use trusted synthetic data only. Do not write a modified image back to a real disk.
 * Each operation modifies bytes within one existing regular file, updates its content and attribute timestamps, and updates volume modification time and write count. The transaction must fit one block list and at most 64 KiB of input per callback. Windows may split or combine requests. There is no whole-application save guarantee.
 * No file creation, deletion, rename, truncation, extension, allocation, overflow support, arbitrary journal recovery, physical writes or mixed-disk writes. The ordinary manager and CLI still refuse pending journals.
 * The writer flushes the block list and payload, publishes the end cursor, validates the log against its intended sectors, applies and flushes those sectors, then advances the start cursor. It handles ring wrap and both byte orders. A failed commit stops further writes. The tests replay only an expected transaction with a known sector plan. They do not prove survival of torn journal headers, storage failures or actual power loss.

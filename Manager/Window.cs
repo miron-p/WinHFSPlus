@@ -23,7 +23,9 @@ sealed class Manager : Form {
     readonly float scale;
     Label footer,count;
     CheckBox auto,usb,folder;
-    Button scan;
+    Button scan,imageButton;
+    Label badge;
+    readonly ContextMenuStrip imageMenu=new ContextMenuStrip();
     bool busy,exiting,updating;
     volatile bool stopping;
     volatile string stage;
@@ -56,9 +58,9 @@ sealed class Manager : Form {
     }
     public Manager(Fleet model,bool testing=false) {
         fleet=model;test=testing;
-        admin=testing || new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+        admin=testing ? !model.Items.Any(i=>i.Image) : new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
         using(var g=Graphics.FromHwnd(IntPtr.Zero)) scale=testing?1f:g.DpiX/96f;
-        AutoScaleMode=AutoScaleMode.None; Font=Face(14); Text="WinHFS+ 0.9.1   •   Drive Manager";
+        AutoScaleMode=AutoScaleMode.None; Font=Face(14); Text="WinHFS+ 0.10 preview   •   Drive Manager";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         BackColor=Paper;ClientSize=new Size(S(812),S(590));StartPosition=FormStartPosition.CenterScreen;
@@ -66,10 +68,14 @@ sealed class Manager : Form {
         Place(top,new PictureBox {Image=Mark.Draw(S(46))},26,18,46,46);
         TextAt(top,"WinHFS+",85,9,180,38,26,Ink,true);
         TextAt(top,"Mac drives in Windows Explorer",86,43,265,24,13,Muted);
-        var badge=TextAt(top,"READ ONLY",654,25,130,32,12,Green,true);
+        badge=TextAt(top,"READ ONLY",654,25,130,32,12,Green,true);
         badge.BackColor=Color.FromArgb(222,244,235);badge.TextAlign=ContentAlignment.MiddleCenter;
         TextAt(this,"Volumes",26,99,135,39,23,Ink,true);
-        count=TextAt(this,"",168,104,420,32,14,Muted);
+        count=TextAt(this,"",168,104,248,32,14,Muted);
+        imageButton=ActionAt(this,"Mount image...",428,101,165,false,delegate {imageMenu.Show(imageButton,0,imageButton.Height);});
+        imageMenu.Items.Add("Read-only",null,delegate {ChooseImage(false);});
+        imageMenu.Items.Add("Read/write on a new copy (experimental)",null,delegate {ChooseImage(true);});
+        imageButton.Visible=!admin;
         scan=ActionAt(this,admin?"Scan drives":"Run as admin",605,101,179,true,Scan);
         Place(this,rows,26,154,758,242);
         rows.FlowDirection=FlowDirection.TopDown; rows.WrapContents=false;rows.AutoScroll=true;
@@ -99,7 +105,7 @@ sealed class Manager : Form {
             if(busy) Status((stopping?"Cancelling after the current read":stage)+"   ·   "+elapsed.Elapsed.TotalSeconds.ToString("0.0")+" s");
         };
         FormClosing+=ClosingWindow;
-        Render();Status(admin?"Ready. Scan when your drives are idle.":"Administrator access is required to scan physical drives.");
+        Render();Status(admin?"Ready. Scan when your drives are idle.":"Mount an image here. To scan physical drives, run as administrator.");
         if(!testing) {tray.Visible=true; timer.Start();}
     }
     void Status(string s) {footer.Text=s;tips.SetToolTip(footer,s);}
@@ -112,7 +118,26 @@ sealed class Manager : Form {
         if(enabled) Work("Watching for new drives.",fleet.Enable);
         else {fleet.Disable();Status("Auto-mount off. Mounted drives remain available.");Render();}
     }
+    void ChooseImage(bool writable) {
+        if(admin || busy) return;
+        using(var open=new OpenFileDialog {Title="Select a trusted raw HFS+ image",Filter="HFS+ images|*.img"}) {
+            if(open.ShowDialog(this)!=DialogResult.OK) return;
+            string source=open.FileName,destination=null;
+            if(writable) {
+                if(MessageBox.Show(this,"Experimental writes can damage the copy. A new copy of the entire image will be created. Keep the original and do not use the copy as your only backup.","Create a writable copy?",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK) return;
+                using(var save=new SaveFileDialog {Title="Choose a new file for the writable copy",Filter="HFS+ images|*.img",DefaultExt="img",FileName=Path.GetFileNameWithoutExtension(source)+"-copy.img"}) {
+                    if(save.ShowDialog(this)!=DialogResult.OK) return;
+                    destination=save.FileName;
+                    if(File.Exists(destination)) {Status("Choose a new name. Existing images are never overwritten.");return;}
+                }
+            }
+            Work(writable?"Writable copy mounted. The original remains unchanged.":"Image mounted read-only.",delegate {
+                var item=new Item();item.OpenImage(source,destination);fleet.Items.Add(item);
+            });
+        }
+    }
     void Scan() {
+        if(!admin && fleet.Items.Any(i=>i.Mounted)) {Status("Unmount images before restarting as administrator.");return;}
         if(admin) { Work("Scan complete.",delegate {fleet.Refresh(true);},true);return; }
         try {
             var p=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--admin") {UseShellExecute=true,Verb="runas"});
@@ -120,7 +145,9 @@ sealed class Manager : Form {
         } catch(Exception e) {Status(e.Message);}
     }
     void Toggle(Item item) {
-        if(item.Mounted) Work("Unmounted "+item.Name+".",item.Dispose);
+        if(item.Mounted) Work("Unmounted "+item.Name+".",delegate {
+            try {item.Dispose();} finally {if(item.Image) fleet.Items.Remove(item);}
+        });
         else Work("Mounted "+item.Name+" read-only.",delegate {item.Mount(fleet.Folder);});
     }
     void Browse(Item item) {
@@ -158,7 +185,7 @@ sealed class Manager : Form {
             if(error==null) success=result+"   ·   "+elapsed.Elapsed.TotalSeconds.ToString("0.0")+" s";
             var mounted=fleet.Items.FirstOrDefault(x=>x.Mounted);
             if(mounted!=null) success+="   ·   "+mounted.Target;
-            Text="WinHFS+ 0.9.1   •   "+(error==null?success:"Stopped: "+error);
+            Text="WinHFS+ 0.10 preview   •   "+(error==null?success:"Stopped: "+error);
         }
         busy=false;Cursor=Cursors.Default;
         if(error!=null || success!=null || fleet.Changed) Render(); else ControlsEnabled(true);
@@ -172,7 +199,7 @@ sealed class Manager : Form {
         }
     }
     void ControlsEnabled(bool on) {
-        rows.Enabled=scan.Enabled=folder.Enabled=on;
+        rows.Enabled=scan.Enabled=imageButton.Enabled=folder.Enabled=on;
         auto.Enabled=on && admin;usb.Enabled=on && admin;menu.Enabled=on;
     }
     void Render() {
@@ -180,6 +207,10 @@ sealed class Manager : Form {
         rows.SuspendLayout();
         while(rows.Controls.Count>0) rows.Controls[0].Dispose();
         int mounted=fleet.Items.Count(i=>i.Mounted);
+        bool writable=fleet.Items.Any(i=>i.Writable && i.Mounted);
+        badge.Text=writable?"WRITABLE COPY":"READ ONLY";
+        badge.ForeColor=writable?Color.Maroon:Green;
+        badge.BackColor=writable?Color.Bisque:Color.FromArgb(222,244,235);
         count.Text=mounted+" mounted   /   "+fleet.Items.Count+" listed";
         int width=fleet.Items.Count>3?730:754;
         if(fleet.Items.Count==0) {
@@ -194,18 +225,18 @@ sealed class Manager : Form {
                 }
             };
             TextAt(blank,"No volumes listed",20,94,714,36,21,Ink,true).TextAlign=ContentAlignment.MiddleCenter;
-            TextAt(blank,admin?"Connect a drive and select Scan drives.":"Run as administrator to scan connected drives.",20,134,714,30,15,Muted).TextAlign=ContentAlignment.MiddleCenter;
+            TextAt(blank,admin?"Connect a drive and select Scan drives.":"Mount an image or run as administrator to scan physical drives.",20,134,714,30,15,Muted).TextAlign=ContentAlignment.MiddleCenter;
             TextAt(blank,"WinHFS+ reads HFS+ only. Windows manages exFAT and NTFS.",20,166,714,24,13,Muted).TextAlign=ContentAlignment.MiddleCenter;
         }
         foreach(var i in fleet.Items) {
             var p=new Panel {Width=S(width),Height=S(78),Margin=new Padding(0,0,0,1),BackColor=Color.White};
             rows.Controls.Add(p);
-            var tag=TextAt(p,i.Source.Usb?"USB":"DISK",14,16,50,46,12,Green,true);
+            var tag=TextAt(p,i.Image?(i.Writable?"R/W":"IMG"):i.Source.Usb?"USB":"DISK",14,16,50,46,12,Green,true);
             tag.TextAlign=ContentAlignment.MiddleCenter;tag.BackColor=Paper;
             TextAt(p,i.Name,77,9,width-415,29,17,Ink,true);
-            string details="Partition "+i.Index+"   ·   "+i.Source.Caption+"   ·   "+(i.Journaled?"Journaled HFS+":i.Format)+"   ·   "+
+            string details=(i.Image?(i.Writable?"Writable copy":"Read-only image"):"Partition "+i.Index)+"   ·   "+i.Source.Caption+"   ·   "+(i.Journaled?"Journaled HFS+":i.Format)+"   ·   "+
                 (i.Size<1048576?(i.Size/1024)+" KiB":(i.Size/1073741824d).ToString("0.##")+" GiB");
-            var sub=TextAt(p,i.Error??details,77,46,width-104,24,13,i.Error==null?Muted:Color.Firebrick);
+            var sub=TextAt(p,i.Error??details,77,46,width-(i.Supported && i.Error==null?307:104),24,13,i.Error==null?Muted:Color.Firebrick);
             tips.SetToolTip(sub,sub.Text);
             if(i.Error!=null) {TextAt(p,"Blocked",width-109,9,94,30,14,Color.Firebrick,true);continue;}
             if(!i.Supported) {
@@ -215,6 +246,16 @@ sealed class Manager : Form {
                 } else TextAt(p,i.Native?"Managed by Windows":"Unsupported",width-185,9,174,30,14,Muted,true);
                 continue;
             }
+            var hide=Option(p,"Hide Mac hidden files",width-209,45,200);
+            hide.Checked=i.HideMacFiles;
+            tips.SetToolTip(hide,"Hide dotfiles and Mac invisible items in folder listings. Saved for this volume.");
+            hide.CheckedChanged+=delegate {
+                if(hide.Checked==i.HideMacFiles) return;
+                try {
+                    i.SetHidden(hide.Checked);
+                    Status(i.Mounted?"Visibility saved. Press F5 in Explorer to refresh.":"Visibility saved for this volume.");
+                } catch(Exception ex) { hide.Checked=i.HideMacFiles; Status("Could not save visibility. "+ex.Message); }
+            };
             if(i.Mounted) {
                 string target=i.Target.Length==3?i.Target:Path.GetFileName(i.Target);
                 var dest=TextAt(p,target,width-324,9,107,30,14,Green,true);
@@ -244,10 +285,10 @@ sealed class Manager : Form {
         if(exiting && fleet.Items.Any(x=>x.Mounted) && MessageBox.Show(this,"Unmount all WinHFS+ volumes and exit? Close files on these volumes first.",
             "WinHFS+",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK) {e.Cancel=true;exiting=false;return;}
         timer.Stop();tray.Visible=false;
-        if(!busy) fleet.Dispose();
+        if(!busy) try {fleet.Dispose();} catch(Exception ex) {MessageBox.Show(ex.Message,"WinHFS+",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
     }
     protected override void Dispose(bool disposing) {
-        if(disposing) {pulse.Dispose();timer.Dispose();tray.Dispose();menu.Dispose();tips.Dispose();}
+        if(disposing) {pulse.Dispose();timer.Dispose();tray.Dispose();imageMenu.Dispose();menu.Dispose();tips.Dispose();}
         base.Dispose(disposing);
         if(disposing) foreach(Font f in fonts.Values) f.Dispose();
     }
@@ -271,7 +312,7 @@ sealed class Manager : Form {
         return ManagerTests.Run();
 #else
         bool first;
-        // Keep the 0.9.1 mutex so an older manager cannot claim the same drive twice.
+        // Keep the 0.10 preview mutex so an older manager cannot claim the same drive twice.
         using(var gate=new System.Threading.Mutex(true,@"Local\MapleFS.Manager.09."+WindowsIdentity.GetCurrent().User.Value+
             (new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)?".admin":".user"),out first)) {
             if(!first) { MessageBox.Show("WinHFS+ is already running. Double-click its silver drive icon with a green plus in the system tray.","WinHFS+");return 0; }

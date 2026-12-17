@@ -31,6 +31,67 @@ sealed class Item : IDisposable {
     public bool Journaled,Native;
     public string Format;
     public bool Supported {get{return Format=="HFS+";}}
+    WinHfs reader;
+    public string PreferenceId;
+    public bool HideMacFiles=true;
+#if CHECK_UI
+    static readonly string Settings=@"HKEY_CURRENT_USER\Software\WinHFSPlus\Test-"+Guid.NewGuid().ToString("N");
+    public static void ClearTestSettings() {
+        Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(Settings.Substring(@"HKEY_CURRENT_USER\".Length),false);
+    }
+#else
+    const string Settings=@"HKEY_CURRENT_USER\Software\WinHFSPlus\Visibility";
+#endif
+    public void LoadPreference(Volume v) {
+        PreferenceId=v.VolumeId+"-"+Start.ToString("X")+"-"+Created.ToString("X");
+        try {HideMacFiles=!Object.Equals(Microsoft.Win32.Registry.GetValue(Settings,PreferenceId,1),0);}
+        catch(System.Security.SecurityException) {HideMacFiles=true;}
+        catch(UnauthorizedAccessException) {HideMacFiles=true;}
+        catch(IOException) {HideMacFiles=true;}
+    }
+    public void SetHidden(bool hide) {
+        Microsoft.Win32.Registry.SetValue(Settings,PreferenceId,hide?1:0,Microsoft.Win32.RegistryValueKind.DWord);
+        HideMacFiles=hide;
+        if(reader!=null) reader.HideMacFiles=hide;
+    }
+    public bool Image,Writable;
+    FileStream imageFile;
+    public void OpenImage(string source,string destination) {
+        Image=true; Writable=destination!=null;
+        if(new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
+            .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+            throw new IOException("Open images in a non-elevated manager.");
+        source=Lab.Local(source);
+        if(Writable) destination=Lab.Local(destination);
+        Format="HFS+";
+        Source=new Source {Key="image:"+Guid.NewGuid(),Caption=Path.GetFileName(destination??source)};
+        var input=new FileStream(source,FileMode.Open,FileAccess.Read,FileShare.Read);
+        try {
+            Volume volume;
+            if(Writable) {
+                new TreeEditor(input);
+                imageFile=new FileStream(destination,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
+                input.Position=0;input.CopyTo(imageFile);imageFile.Flush(true);
+                var editor=new TreeEditor(imageFile);
+                volume=editor.View;reader=new TreeHost(editor);
+            } else {
+                imageFile=input;input=null;
+                volume=new Volume(imageFile,0,imageFile.Length,true);
+                reader=new WinHfs(volume);
+            }
+            Name=volume.Root.Name;Size=volume.Capacity;Created=volume.Root.Created;Journaled=volume.Journaled;
+            LoadPreference(volume); reader.HideMacFiles=HideMacFiles;
+            string letter=FreeLetter();
+            host=new FileSystemHost(reader);
+            if(host.Mount(letter,null,true)<0) throw new IOException("WinFsp image mount failed.");
+            Target=letter+"\\";
+        } catch {
+            if(host!=null) host.Dispose();
+            host=null;
+            if(imageFile!=null) imageFile.Dispose();
+            throw;
+        } finally {if(input!=null) input.Dispose();}
+    }
     Disk disk;
     FileSystemHost host;
     public bool Mounted {get{return host!=null;}}
@@ -52,10 +113,10 @@ sealed class Item : IDisposable {
             var p=Partition.Find(d,d.Sector).SingleOrDefault(x=>x.Number==Index && x.Start==Start && x.Length==Size);
             if(p==null) throw new IOException("Partition changed. Scan again.");
             var v=p.Load(d);
-            if(v.Root.Name!=Name || v.Root.Created!=Created || v.Journaled!=Journaled)
+            if(!PreferenceId.StartsWith(v.VolumeId+"-",StringComparison.Ordinal) || v.Root.Name!=Name || v.Root.Created!=Created || v.Journaled!=Journaled)
                 throw new IOException("Volume changed. Scan again.");
             string mount=folder ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WinHFSPlus-"+Guid.NewGuid().ToString("N").Substring(0,8)) : FreeLetter();
-            h=new FileSystemHost(new WinHfs(v));
+            h=new FileSystemHost(reader=new WinHfs(v){HideMacFiles=HideMacFiles});
             // Elevated DOS drive mappings are isolated from the normal Explorer
             // token. Ask WinFsp to register the letter with Windows Mount Manager.
             bool global=!folder && new System.Security.Principal.WindowsPrincipal(
@@ -64,7 +125,7 @@ sealed class Item : IDisposable {
             int result=h.Mount(global ? @"\\.\"+mount : mount);
             if(result<0 && global) {
                 h.Dispose();
-                h=new FileSystemHost(new WinHfs(v));
+                h=new FileSystemHost(reader=new WinHfs(v){HideMacFiles=HideMacFiles});
                 mount=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WinHFSPlus-"+Guid.NewGuid().ToString("N").Substring(0,8));
                 folder=true;
                 result=h.Mount(mount);
@@ -79,7 +140,13 @@ sealed class Item : IDisposable {
     public void Dispose() {
         if(host==null) return;
         host.Dispose(); host=null;
-        disk.Dispose(); disk=null; Target=null;
+        reader=null;Target=null;
+        if(Image) {
+            using(var f=imageFile) {
+                imageFile=null;
+                if(Writable) {f.Flush(true);new TreeEditor(f);}
+            }
+        } else {disk.Dispose();disk=null;}
     }
 }
 
@@ -122,6 +189,7 @@ sealed class Fleet : IDisposable {
                     if(!item.Supported) { item.Name=p.Format+" partition"; continue; }
                     try {
                         var v=p.Load(disk);
+                        item.LoadPreference(v);
                         item.Name=v.Root.Name; item.Created=v.Root.Created; item.Journaled=v.Journaled;
                     } catch(OperationCanceledException) {throw;} catch(Exception e) { item.Error=e.GetBaseException().Message; }
                 }
@@ -142,10 +210,11 @@ sealed class Fleet : IDisposable {
     }
     public void Refresh(bool manual,bool justUsb=false) {
         if(Progress!=null) Progress("Checking connected devices");
+        if(!manual && !Automatic && !Items.Any(x=>!x.Image)) return;
         var devices=inventory().ToList();
         if(Disk.CheckStop!=null) Disk.CheckStop();
         var now=new HashSet<string>(devices.Select(x=>x.Key));
-        foreach(var old in Items.Where(x=>!now.Contains(x.Source.Key)).ToList()) {
+        foreach(var old in Items.Where(x=>!x.Image && !now.Contains(x.Source.Key)).ToList()) {
             old.Dispose(); Items.Remove(old); Changed=true;
         }
         foreach(var src in devices) {
@@ -159,6 +228,8 @@ sealed class Fleet : IDisposable {
     }
     public void Dispose() {
         Disable();
-        foreach(var i in Items) i.Dispose();
+        Exception error=null;
+        foreach(var i in Items) try {i.Dispose();} catch(Exception e) {error=e;}
+        if(error!=null) throw new IOException("Unmount verification failed. Keep the original image. "+error.Message,error);
     }
 }
