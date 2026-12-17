@@ -48,7 +48,36 @@ static class Tests {
         catch(InvalidDataException ex) { if(ex.Message.Contains(reason)) return; throw; }
         throw new Exception("Accepted "+reason);
     }
+    static void CheckPaging() {
+        var v=new Volume(new MemoryStream(Fixture(),false),0);
+        var folder=new Entry {Directory=true};
+        for(int i=9999;i>=0;i--) {
+            string key="File"+i.ToString("D5");
+            folder.Children.Add(key,new Entry{Name=key,Id=(uint)i,Invisible=i%7==0});
+        }
+        var fs=new WinHfs(v){HideMacFiles=true};
+        string marker=null,name; Info info;
+        int expected=0;
+        for(;;) {
+            object ctx=null;
+            for(int j=0;j<37;j++) {
+                while(expected<10000 && expected%7==0) expected++;
+                if(!fs.ReadDirectoryEntry(folder,null,null,marker,ref ctx,out name,out info)) {
+                    Assert(expected==10000);
+                    fs.HideMacFiles=false;ctx=null;
+                    Assert(fs.ReadDirectoryEntry(folder,null,null,"FILE00006!",ref ctx,out name,out info) && name=="File00007");
+                    ctx=null;
+                    Assert(!fs.ReadDirectoryEntry(folder,null,null,"File09999",ref ctx,out name,out info));
+                    return;
+                }
+                Assert(expected<10000 && info.IndexNumber==(ulong)expected++);
+                marker=name.ToUpperInvariant();
+            }
+        }
+    }
     public static void Run() {
+        CheckPaging();
+        Console.WriteLine("PASS | 10,000-entry paging, hidden rows, missing and mixed-case markers");
         var b=Fixture(); DiskTests.Run(b);
         var v=new Volume(new MemoryStream(b,false),0);
         var fs=new WinHfs(v);

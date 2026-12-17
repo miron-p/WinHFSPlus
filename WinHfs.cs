@@ -18,8 +18,9 @@ partial class WinHfs : FileSystemBase {
             System.Security.Principal.WindowsIdentity.GetCurrent().User.Value+")");
         security=new byte[sd.BinaryLength]; sd.GetBinaryForm(security,0);
     }
+    static readonly ulong Epoch=(ulong)new DateTime(1904,1,1,0,0,0,DateTimeKind.Utc).ToFileTimeUtc();
     static ulong Time(uint t) {
-        return (ulong)new DateTime(1904,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(t).ToFileTimeUtc();
+        return Epoch+(ulong)t*TimeSpan.TicksPerSecond;
     }
     protected virtual Info Stat(Entry e) {
         if(e==null) return new Info();
@@ -69,16 +70,31 @@ partial class WinHfs : FileSystemBase {
         try { Marshal.Copy(v.Read(e,(long)offset,n),0,buf,n); done=(uint)n; return 0; }
         catch(IOException) { return STATUS_IO_DEVICE_ERROR; }
     }
+    // WinFsp resets context at each buffer boundary. Seek strictly beyond its
+    // marker in the same order used by Entry.Children, even for an absent name.
+    sealed class DirectoryCursor {
+        public readonly Entry[] Entries;
+        public int Next;
+        public DirectoryCursor(Entry[] entries,string marker) {
+            Entries=entries;
+            if(marker==null) return;
+            int end=entries.Length;
+            while(Next<end) {
+                int mid=Next+(end-Next)/2;
+                if(StringComparer.OrdinalIgnoreCase.Compare(entries[mid].Name,marker)<=0) Next=mid+1;
+                else end=mid;
+            }
+        }
+    }
     public override bool ReadDirectoryEntry(object node,object desc,string pattern,string marker,
         ref object context,out string name,out Info info) {
         var e=(Entry)node;
-        var it=(IEnumerator<KeyValuePair<string,Entry>>)context;
-        if(it==null) {v.EnsureChildren(e);context=it=e.Children.GetEnumerator();}
-        while(it.MoveNext()) {
-            var item=it.Current;
-            if(HideMacFiles && item.Value.MacHidden) continue;
-            if(marker!=null && StringComparer.OrdinalIgnoreCase.Compare(item.Key,marker)<=0) continue;
-            name=item.Key; info=Stat(item.Value); return true;
+        var it=(DirectoryCursor)context;
+        if(it==null) context=it=new DirectoryCursor(v.Listing(e),marker);
+        while(it.Next<it.Entries.Length) {
+            var item=it.Entries[it.Next++];
+            if(HideMacFiles && item.MacHidden) continue;
+            name=item.Name; info=Stat(item); return true;
         }
         name=null; info=new Info(); return false;
     }

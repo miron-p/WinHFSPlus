@@ -4,7 +4,7 @@ using System.Text;
 using System.Collections.Generic;
 
 sealed class Entry {
-    public uint Id, Parent, Created, Modified;
+    public uint Id, Parent, Created, Modified, ChildCount;
     public string Name;
     public bool Directory, Unsupported, Invisible;
     public bool MacHidden {get{return Invisible || Name.StartsWith(".",StringComparison.Ordinal);}}
@@ -14,6 +14,8 @@ sealed class Entry {
     public long Record;
 #endif
     public List<Tuple<long,long>> Runs = new List<Tuple<long,long>>();
+    // Catalog children are immutable once loaded. A lab commit creates a new Volume.
+    internal Entry[] Listing;
     SortedDictionary<string,Entry> children;
     public SortedDictionary<string,Entry> Children {
         get {return children??(children=new SortedDictionary<string,Entry>(StringComparer.OrdinalIgnoreCase));}
@@ -146,10 +148,10 @@ sealed partial class Volume {
                 int type=U16(b,p);
                 if(type==3 || type==4) return null;
                 Require((type==1 || type==2) && p+(type==1?88:248)<=end,"Bad catalog record");
-                var e=new Entry { Directory=type==1, Parent=U32(b,start+2), Id=U32(b,p+8),
+                var e=new Entry { Directory=type==1, ChildCount=type==1?U32(b,p+4):0, Parent=U32(b,start+2), Id=U32(b,p+8),
                     Invisible=(U16(b,p+56)&0x4000)!=0,
                     Created=U32(b,p+12), Modified=U32(b,p+16),
-                    Name=new UnicodeEncoding(true,false,true).GetString(b,start+8,chars*2).Normalize() };
+                    Name=UnicodeBE.GetString(b,start+8,chars*2).Normalize() };
 #if WRITE_LAB
                 e.Record=offset+p;
 #endif

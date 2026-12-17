@@ -68,7 +68,36 @@ static class TreeTests {
             CheckTree(reopened);
         }
     }
+    sealed class CountReads : MemoryStream {
+        public int Reads;
+        public CountReads(byte[] data):base(data,false) {}
+        public override int Read(byte[] data,int at,int count) {
+            Reads++;return base.Read(data,at,count);
+        }
+    }
+    static void CheckLargeDirectory() {
+        // Read-only parser fixture. Relocate a multi-level catalog into spare blocks.
+        var disk=TreeLab.Sample();
+        var rows=new List<CatalogRow>();
+        rows.Add(CatalogRow.New(2,1,"Root",true,3800000000));
+        rows.Add(CatalogRow.New(18,2,"Large",true,3800000000));
+        Journal.Put(rows[1].Body,4,5000);
+        for(uint i=0;i<5000;i++) rows.Add(CatalogRow.New(i+20,18,"File"+i.ToString("D5"),false,3800000000));
+        const int offset=317*4096,capacity=640,h=1024+272;
+        var tree=CatalogTree.Build(rows,CatalogTree.Header(capacity,true),capacity);
+        tree.CopyTo(disk,offset);
+        Journal.Put(disk,h,capacity*4096,8);Journal.Put(disk,h+12,capacity);
+        Journal.Put(disk,h+16,317);Journal.Put(disk,h+20,capacity);
+        var stream=new CountReads(disk);
+        var lazy=new Volume(stream,0,disk.Length,true);
+        var all=new Volume(new MemoryStream(disk,false),0);
+        var list=lazy.Listing(lazy.Find(@"\Large"));
+        Check(list.Length==5000 && list.Select(e=>e.Name).SequenceEqual(all.Find(@"\Large").Children.Keys),"large catalog order");
+        Check(stream.Reads<80,"catalog reads were not batched");
+        Console.WriteLine("PASS | 5,000-file indexed catalog matches full scan in "+stream.Reads+" reads");
+    }
     public static void Run() {
+        CheckLargeDirectory();
         var stream=new MemoryStream(TreeLab.Sample());
         var e=new TreeEditor(stream);
         long free=e.View.Free;
