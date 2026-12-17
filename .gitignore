@@ -1,0 +1,13 @@
+*.exe
+*.dll
+*.pdb
+*.img
+*.dmg
+*.zip
+*.csv
+*.bin
+Session*
+Maple-*/
+.vs/
+bin/
+obj/
