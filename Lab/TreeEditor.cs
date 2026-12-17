@@ -58,7 +58,11 @@ sealed partial class Draft {
     public Draft(TreeEditor engine) {
         editor=engine;v=engine.View;overflow=new Dictionary<Tuple<uint,byte,uint>,byte[]>(v.Overflow);
         header=Journal.Read(engine.Disk,1024,512);
-        Check(header.SequenceEqual(Journal.Read(engine.Disk,v.Capacity-1024,512)) &&
+        // macOS may leave the alternate header's counters and last writer stale.
+        // Match every other byte, including geometry, journal and all system forks.
+        var alternate=Journal.Read(engine.Disk,v.Capacity-1024,512);
+        foreach(int pos in new[]{8,20,32,36,48,52,64,68}) Array.Copy(header,pos,alternate,pos,4);
+        Check(header.SequenceEqual(alternate) &&
             (Journal.Get(header,4)&0x8080)==0,"Locked volume or mismatched alternate header");
         allocation=v.Special(112);cat=v.Special(272);
         Check(cat.Size>=2*B && cat.Size<=B*(B-256)*8 && cat.Size%B==0,
@@ -77,11 +81,12 @@ sealed partial class Draft {
             foreach(var r in f.Runs) claim(r.Item1,r.Item2);
         }
         foreach(var e in v.All) {
-            Check(!e.Unsupported && (e.Id==2 || e.Id>=16) && TreeEditor.Legal(e.Name),"Unsupported name, link or catalog entry");
+            Check(!e.Unsupported && (e.Id==2 || e.Id>=16) ,"Unsupported link or catalog entry");
             byte[] body=v.Read(cat,e.Record,e.Directory?88:248);
             var row=new CatalogRow {Id=e.Id,Parent=e.Parent,Name=e.Name,Body=body};
+            Check(row.PrivateFolder ? Journal.Get(body,4)==0 : TreeEditor.Legal(e.Name),"Unsupported name or populated private folder");
             rows.Add(e.Id,row);
-            if(!row.Reserved) Check((Journal.Get(body,2,2)&~0x1eL)==0 && body[40]==0 && body[41]==0,
+            if(!row.Reserved) Check((Journal.Get(body,2,2)&~0x9eL)==0 && body[40]==0 && body[41]==0,
                 "Locked file or unsupported catalog flags");
             if(e.Directory) continue;
             Check(e.Mapped==B*Journal.Get(body,100) && e.Size<=v.Capacity,"Inconsistent data fork");
@@ -97,6 +102,7 @@ sealed partial class Draft {
             if(kv.Key!=Volume.Resource && kv.Key!=Volume.Finder)
                 attributes.Add(Tuple.Create(group.Key,kv.Key),f);
         }
+        foreach(var row in rows.Values) Check(row.Parent==1 || !Require(row.Parent).PrivateFolder,"Unsupported private folder contents");
         Check(Journal.Get(treeHeader,20)==2*rows.Count,"Inconsistent record counts");
         space.Validate(!engine.CheckedMap,Journal.Get(header,52));
         engine.CheckedMap=true;

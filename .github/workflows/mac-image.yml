@@ -29,3 +29,53 @@ jobs:
           name: mac-original
           path: original.img
           retention-days: 3
+  write:
+    needs: format
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-original
+      - name: Mount a new clone and check persistence
+        shell: pwsh
+        run: |
+          choco install winfsp -y --no-progress
+          if ($LASTEXITCODE -notin 0,3010) {throw 'WinFsp install failed'}
+          & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /r:System.Management.dll /unsafe /optimize+ /platform:x64 /define:WRITE_LAB /main:MacRoundTrip /out:MacRoundTrip.exe *.cs vendor\*.cs Lab\*.cs tools\MacRoundTrip.cs
+          if ($LASTEXITCODE -ne 0) {throw 'Build failed'}
+          .\MacRoundTrip.exe
+          if ($LASTEXITCODE -ne 0) {throw 'Round trip failed'}
+          Get-FileHash modified.img | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-modified
+          path: modified.img
+          retention-days: 3
+  verify:
+    needs: write
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-modified
+      - name: Check without replay or repair and compare file bytes
+        run: |
+          set -euxo pipefail
+          shasum -a 256 modified.img
+          dev=$(hdiutil attach -imagekey diskimage-class=CRawDiskImage -readonly -nomount modified.img | awk 'NR==1 {print $1}')
+          [[ "$dev" =~ ^/dev/disk[0-9]+$ ]]
+          sudo /sbin/fsck_hfs -fn "/dev/r$(basename "$dev")"
+          hdiutil detach "$dev"
+          mkdir volume
+          hdiutil attach -readonly -nobrowse -imagekey diskimage-class=CRawDiskImage -mountpoint "$PWD/volume" modified.img
+          printf 'Original Mac data\n' | cmp - volume/Original.txt
+          python3 -c 'import sys; sys.stdout.buffer.write(bytes((i*37+11)%256 for i in range(700123)))' | cmp - volume/RoundTrip/Payload.bin
+          test ! -e volume/discard.txt
+          test ! -e volume/temp.bin
+          shasum -a 256 volume/Original.txt volume/RoundTrip/Payload.bin
+          hdiutil detach "$PWD/volume"

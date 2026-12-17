@@ -61,7 +61,7 @@ sealed class Journal {
         Check(cursor>=512 && cursor<=Size && cursor%512==0,"Invalid journal cursor");
         if(cursor==Size) cursor=512;
         listBytes=checked((int)Number(header,32));
-        Check(listBytes>=512 && listBytes<=65536 && listBytes%512==0,"Unsupported block list");
+        Check(listBytes>=512 && listBytes<=1024*1024 && listBytes<Size-512 && listBytes%512==0,"Unsupported block list");
         max=(int)Math.Min(listBytes/16-1,Size/512-1);
     }
     long Advance(long at,int n) {return 512+(at-512+n)%(Size-512);}

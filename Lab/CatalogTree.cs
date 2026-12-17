@@ -11,7 +11,8 @@ sealed class CatalogRow {
     public string Name;
     public byte[] Body;
     public bool Dir {get{return Body.Length==88;}}
-    public bool Reserved {get{return Id==2 || (Parent==2 && (Name==".journal" || Name==".journal_info_block"));}}
+    public bool PrivateFolder {get{return Dir && Parent==2 && (Name==".HFS+ Private Directory Data\r" || Name=="\0\0\0\0HFS+ Private Data");}}
+    public bool Reserved {get{return Id==2 || PrivateFolder || (Parent==2 && (Name==".journal" || Name==".journal_info_block"));}}
     public void Stamp(uint t,bool content) {
         if(content) Journal.Put(Body,16,t);
         Journal.Put(Body,20,t);
@@ -75,7 +76,7 @@ static class CatalogTree {
         }
         // Only the restricted filename subset accepted by TreeEditor is editable.
         records.Sort((a,b)=>a.Parent!=b.Parent?a.Parent.CompareTo(b.Parent):
-            String.CompareOrdinal(a.Name.ToLowerInvariant(),b.Name.ToLowerInvariant()));
+            String.CompareOrdinal(a.Name.Replace('\0','\uffff').ToLowerInvariant(),b.Name.Replace('\0','\uffff').ToLowerInvariant()));
         return Pack(records,header,capacity,N);
     }
     public static byte[] Auxiliary(IEnumerable<byte[]> entries,byte[] header,int capacity) {
