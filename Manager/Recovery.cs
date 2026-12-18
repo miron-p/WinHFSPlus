@@ -75,7 +75,8 @@ sealed partial class Recovery {
         if(!copy) {Process(relative);return;}
         string state=Path.Combine(Folder,"job.json");
         using(var file=new FileStream(state,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
-            var bytes=Encoding.UTF8.GetBytes(json.Serialize(new State {Version=2,Archive=Archive,Links=PreserveLinks,Source=relative,Volume=Identity,IncludeHidden=includeHidden}));
+            var bytes=Encoding.UTF8.GetBytes(json.Serialize(new State {Version=3,Archive=Archive,Links=PreserveLinks,Source=relative,Volume=Identity,IncludeHidden=includeHidden}));
+            jobDigest=Digest(bytes);
             file.Write(bytes,0,bytes.Length);file.Flush(true);
             Process(relative);
         }
@@ -89,16 +90,23 @@ sealed partial class Recovery {
         using(var file=new FileStream(state,FileMode.Open,FileAccess.Read,FileShare.None))
         using(var reader=new StreamReader(file,Encoding.UTF8)) {
             if(file.Length>65536) throw new IOException("Invalid job record.");
-            var job=json.Deserialize<State>(reader.ReadToEnd());
-            if(job==null || (job.Version!=1 && job.Version!=2) || job.Volume!=Identity || String.IsNullOrEmpty(job.Source) || job.Source[0]!='\\')
+            string text=reader.ReadToEnd();
+            jobDigest=Digest(Encoding.UTF8.GetBytes(text));
+            var job=json.Deserialize<State>(text);
+            if(job==null || (job.Version<1 || job.Version>3) || job.Volume!=Identity || String.IsNullOrEmpty(job.Source) || job.Source[0]!='\\')
                 throw new IOException("Wrong source volume or invalid copy job.");
-            Archive=job.Version==2 && job.Archive;
-            PreserveLinks=job.Version==2 && job.Links;
+            Archive=job.Version>=2 && job.Archive;
+            PreserveLinks=job.Version>=2 && job.Links;
             includeHidden=job.IncludeHidden;resuming=true;
             Folder=folder;
-            ReportFolder=Path.Combine(Folder,"Resume-"+Guid.NewGuid().ToString("N").Substring(0,8));
-            Directory.CreateDirectory(ReportFolder);CheckDirectory(ReportFolder);
-            Process(job.Source);
+            string previous=Latest(folder);
+            using(identityHasher=Strategy==ResumeMode.Quick?SHA256.Create():null) {
+                PrepareHistory(job,previous);
+                int next=Sequence(Path.GetFileName(previous))+1;
+                ReportFolder=Path.Combine(Folder,"Resume-"+next.ToString("D8")+"-"+Guid.NewGuid().ToString("N").Substring(0,8));
+                Directory.CreateDirectory(ReportFolder);CheckDirectory(ReportFolder);
+                Process(job.Source);
+            }
         }
     }
     void Process(string relative) {
@@ -108,6 +116,7 @@ sealed partial class Recovery {
             try {
                 cancel.ThrowIfCancellationRequested();
                 if(copy) {
+                    Available=new DriveInfo(Path.GetPathRoot(Folder)).AvailableFreeSpace;
                     if(Archive) {
                         Directory.CreateDirectory(MetadataRoot);CheckDirectory(MetadataRoot);
                     }
@@ -117,21 +126,29 @@ sealed partial class Recovery {
                         Directory.CreateDirectory(dir);CheckDirectory(dir);
                     }
                 }
-                Entry start=null;
-                try {start=volume.Find(relative);}
-                catch(Exception e) {if(!Expected(e))throw;Problem(null,relative,"source",e.Message);}
-                if(start==null) {
-                    if(Failed==0) Problem(null,relative,"source","Selection not found. Use the displayed Windows name.");
-                } else {
-                    Walk(start,relative, start==volume.Root?"Data":Path.Combine("Data",start.Name),0);
+                if(Strategy==ResumeMode.FailedOnly) {clock.Start();RetryFiles(relative);}
+                else {
+                    Entry start=null;
+                    try {start=volume.Find(relative);}
+                    catch(Exception e) {if(!Expected(e))throw;Problem(null,relative,"source",e.Message);}
+                    if(start==null) {
+                        if(Failed==0) Problem(null,relative,"source","Selection not found. Use the displayed Windows name.");
+                    } else {
+                        string output=start==volume.Root?"Data":Path.Combine("Data",start.Name);
+                        StartWork(start,output);
+                        Walk(start,relative,output,0);
+                    }
                 }
             } catch(OperationCanceledException) {Cancelled=true;}
+            clock.Stop();
+            Progress="Finalizing report...";
             manifest.Flush();issues.Flush();names.Flush();
-            Summary=(Cancelled?(copy?"Paused. Resume from the results folder. ":"Scan cancelled. " ):Failed+Unsupported>0?"Finished with issues. ":"Finished. ")+
-                Good+(copy?" verified":" readable")+", "+Failed+" failed, "+Unsupported+" unsupported, "+Hidden+" hidden skipped.";
+            Summary=(CapacityStop?"Insufficient space. Free space and resume. ":Cancelled?(copy?"Paused. Resume from the results folder. ":"Scan cancelled. " ):Failed+Unsupported>0?"Finished with issues. ":"Finished. ")+
+                Good+(copy?" verified":" readable")+((QuickSkipped+Carried)>0?", "+(QuickSkipped+Carried)+" not rehashed":"")+", "+Failed+" failed, "+Unsupported+" unsupported, "+Hidden+" hidden skipped.";
             using(var log=NewLog(Report("summary.txt"))) {
                 log.WriteLine(Summary);
                 log.WriteLine("Volume "+json.Serialize(volume.Root.CatalogName)+"   Selection "+json.Serialize(relative));
+                log.WriteLine("Mode "+Strategy+"   Quick matches "+QuickSkipped+"   Carried forward "+Carried+"   "+Space);
                 log.WriteLine("Bytes checked "+Bytes+"   Folders listed "+Folders+"   Retries "+Retries);
                 log.WriteLine("Existing verified files "+Reused+"   Partial files continued "+Continued+"   Reused bytes "+ReusedBytes);
                 if(copy) log.WriteLine("To resume, choose the original results folder containing job.json. Keep Pending intact.");
@@ -143,15 +160,17 @@ sealed partial class Recovery {
                 log.WriteLine("manifest.jsonl records original names, Windows paths, output paths and SHA-256 results. See issues.txt for problems.");
             }
         }
+        if(copy) SealReport();
     }
     static bool Expected(Exception e) {
         return e is IOException || e is UnauthorizedAccessException || e is NotSupportedException ||
             e is ArgumentException || e is InvalidDataException || e is System.Security.SecurityException;
     }
-    void Record(Entry e,string path,string output,string status,string hash,string reason) {
+    void Record(Entry e,string path,string output,string status,string hash,string reason,string stamp=null) {
         if(e!=null && (e.Aliased || (output!=null && output.StartsWith("LongNames\\",StringComparison.Ordinal))))
             names.WriteLine("Windows "+json.Serialize(path)+"   Mac name "+json.Serialize(e.CatalogName)+"   Output "+json.Serialize(output));
-        manifest.WriteLine(json.Serialize(new {
+        WriteRow(json.Serialize(new {
+            stamp,created=e==null?0:e.Created,modified=e==null?0:e.Modified,changed=e==null?0:e.Content.Changed,
             status,source=path,originalName=e==null?null:e.CatalogName,
             id=e==null?0:e.Id,parent=e==null?0:e.Parent,directory=e!=null && e.Directory,
             bytes=e==null?0:e.Size,output,sha256=hash,reason,
@@ -184,9 +203,12 @@ sealed partial class Recovery {
             }
             Problem(e,path,"unsupported",reason);return;
         }
-        if(copy && Folder.Length+1+output.Length>240)
-            output=Path.Combine("LongNames","item-"+e.Id.ToString("X8"));
-        if(!e.Directory) {CheckFile(e,path,output);return;}
+        output=Shorten(e,output);
+        if(!e.Directory) {
+            Current=0;
+            CheckFile(e,path,output);
+            Current=0;Processed+=e.Size;ProcessedFiles++;return;
+        }
         Entry[] children;
         try {children=volume.Listing(e);}
         catch(Exception ex) {if(!Expected(ex))throw;Problem(e,path,"source",ex.Message);return;}
@@ -242,6 +264,7 @@ sealed partial class Recovery {
                 if(copy) {
                     CheckFilePath(target);
                     exists=resuming && File.Exists(target);
+                    if(exists && Strategy==ResumeMode.Quick && TryQuick(e,path,output,target)) return;
                     if(!exists) {
                         CheckFilePath(temp);
                         if(ntfs && e.Inode!=null && !File.Exists(temp) && linkedFiles.TryGetValue(e.Inode.Id,out previous))
@@ -278,7 +301,7 @@ sealed partial class Recovery {
                             if(AfterWrite!=null) AfterWrite(pos+n);
 #endif
                         }
-                        pos+=n;
+                        pos+=n;Current=copy?pos/2:pos;Transferred+=n;
                         if(e.Size>buffer.Length) Progress=(pos<=prefix?"Checking saved data":"Reading")+"   "+(pos/1048576)+" / "+(e.Size/1048576)+" MiB   "+path;
                     }
                     sha.TransformFinalBlock(buffer,0,0);
@@ -298,6 +321,7 @@ sealed partial class Recovery {
                         while((n=f.Read(buffer,0,buffer.Length))>0) {
                             cancel.ThrowIfCancellationRequested();
                             sha.TransformBlock(buffer,0,n,null,0);
+                            Current=e.Size/2+f.Position/2;
                         }
                         sha.TransformFinalBlock(buffer,0,0);
                         if(hash!=BitConverter.ToString(sha.Hash).Replace("-","")) throw new InvalidDataException("SHA-256 mismatch. Existing data kept.");
@@ -331,7 +355,7 @@ sealed partial class Recovery {
                 Problem(e,path,stage,ex.Message);return;
             }
             Good++;Bytes+=e.Size;
-            Record(e,path,copy?output:null,!copy?"readable":previous!=null?"linked":exists?"reverified":prefix>0?"continued":"verified",hash,null);
+            Record(e,path,copy?output:null,!copy?"readable":previous!=null?"linked":exists?"reverified":prefix>0?"continued":"verified",hash,null,copy?StampOf(target):null);
             return;
         }
     }

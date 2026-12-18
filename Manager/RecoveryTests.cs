@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 
 static class RecoveryTests {
     static void Check(bool ok,string reason) {if(!ok) throw new Exception("Recovery test: "+reason);}
-    sealed class Faults : MemoryStream {
+    internal sealed class Faults : MemoryStream {
         public int Fail;
         public Faults(byte[] bytes):base(bytes,false) {}
         public override int Read(byte[] data,int at,int count) {
@@ -16,7 +16,7 @@ static class RecoveryTests {
             return base.Read(data,at,count);
         }
     }
-    static byte[] Sample() {
+    internal static byte[] Sample() {
         var disk=TreeLab.Sample();
         var rows=new List<CatalogRow> {CatalogRow.New(2,1,"Recovery",true,3800000000)};
         string[] names={"A:B?.txt","CON.txt","end. ","~h~name","a/b","A\\B",".Spotlight-V100","unsupported",

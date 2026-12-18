@@ -60,7 +60,7 @@ sealed partial class Manager : Form {
         fleet=model;test=testing;
         admin=testing ? !model.Items.Any(i=>i.Image) : new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
         using(var g=Graphics.FromHwnd(IntPtr.Zero)) scale=testing?1f:g.DpiX/96f;
-        AutoScaleMode=AutoScaleMode.None; Font=Face(14); Text="WinHFS+ 0.13 preview   •   Drive Manager";
+        AutoScaleMode=AutoScaleMode.None; Font=Face(14); Text="WinHFS+ 0.14 preview   •   Drive Manager";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         BackColor=Paper;ClientSize=new Size(S(812),S(590));StartPosition=FormStartPosition.CenterScreen;
@@ -68,6 +68,7 @@ sealed partial class Manager : Form {
         Place(top,new PictureBox {Image=Mark.Draw(S(46))},26,18,46,46);
         TextAt(top,"WinHFS+",85,9,180,38,26,Ink,true);
         TextAt(top,"Mac drives in Windows Explorer",86,43,265,24,13,Muted);
+        ActionAt(top,"Verify existing copy",463,23,176,false,ShowOffline);
         badge=TextAt(top,"READ ONLY",654,25,130,32,12,Green,true);
         badge.BackColor=Color.FromArgb(222,244,235);badge.TextAlign=ContentAlignment.MiddleCenter;
         TextAt(this,"Volumes",26,99,135,39,23,Ink,true);
@@ -185,7 +186,7 @@ sealed partial class Manager : Form {
             if(error==null) success=result+"   ·   "+elapsed.Elapsed.TotalSeconds.ToString("0.0")+" s";
             var mounted=fleet.Items.FirstOrDefault(x=>x.Mounted);
             if(mounted!=null) success+="   ·   "+mounted.Target;
-            Text="WinHFS+ 0.13 preview   •   "+(error==null?success:"Stopped: "+error);
+            Text="WinHFS+ 0.14 preview   •   "+(error==null?success:"Stopped: "+error);
         }
         busy=false;Cursor=Cursors.Default;
         if(error!=null || success!=null || fleet.Changed) Render(); else ControlsEnabled(true);

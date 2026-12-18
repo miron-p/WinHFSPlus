@@ -1,4 +1,4 @@
-# WinHFS+ 0.13 preview • Mac metadata and large volumes
+# WinHFS+ 0.14 preview • Mac metadata and large volumes
 
 ## Archival copy
 

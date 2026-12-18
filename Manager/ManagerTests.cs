@@ -26,6 +26,13 @@ static class ManagerTests {
             }
         }
     }
+    // The test runner pumps DoEvents instead of Application.Run. Install the
+    // normal UI context for every async click, including after a nested pump.
+    static void Click(Button button) {
+        Check(button.Visible && button.Enabled,"Button unavailable: "+button.Text);
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+        button.PerformClick();
+    }
     static void CheckImages(string source) {
         string copy=Path.GetFullPath("test-"+Guid.NewGuid().ToString("N")+".img");
         using(var fleet=new Fleet(delegate {throw new Exception("Unexpected disk scan");})) {
@@ -53,9 +60,10 @@ static class ManagerTests {
                 var dest=Directory.CreateDirectory(Path.GetFullPath("dialog-"+Guid.NewGuid().ToString("N")));
                 var inputs=job.Controls.OfType<TextBox>().ToArray();
                 inputs[1].Text=dest.FullName;
-                job.Controls.OfType<ComboBox>().Single().SelectedIndex=1;
+                job.Controls.OfType<CheckBox>().Single(x=>x.Text.StartsWith("Estimate totals")).Checked=true;
+                job.Controls.OfType<ComboBox>().Single(x=>x.Items.Count==2).SelectedIndex=1;
                 var start=job.Controls.OfType<Button>().Single(x=>x.Text=="Copy and verify");
-                start.PerformClick();
+                Click(start);
                 var clock=System.Diagnostics.Stopwatch.StartNew();
                 while(!start.Enabled && clock.ElapsedMilliseconds<20000) {Application.DoEvents();System.Threading.Thread.Sleep(20);}
                 Check(start.Enabled && Directory.GetFiles(dest.FullName,"Visible.txt",SearchOption.AllDirectories).Length==1,
@@ -65,11 +73,30 @@ static class ManagerTests {
                 var results=Directory.GetDirectories(dest.FullName).Single();
                 Check(Directory.GetFiles(Path.Combine(results,"Metadata"),"*.json").Length>=3,"GUI archive");
                 job.Controls.OfType<RadioButton>().Single(x=>x.Text=="Resume copy").Checked=true;
-                inputs[1].Text=results;start.PerformClick();clock.Restart();
+                inputs[1].Text=results;Click(start);clock.Restart();
                 while(!start.Enabled && clock.ElapsedMilliseconds<20000) {Application.DoEvents();System.Threading.Thread.Sleep(20);}
                 var resumed=Directory.GetDirectories(results,"Resume-*").Single();
                 Check(start.Enabled && File.ReadAllText(Path.Combine(resumed,"summary.txt")).Contains("Existing verified files 2"),"GUI resume");
-                Console.WriteLine("PASS: verified copy and resume via GUI on macOS-formatted image");
+                job.Controls.OfType<ComboBox>().Single(x=>x.Items.Count==3).SelectedIndex=1;
+                Click(start);clock.Restart();
+                while(!start.Enabled && clock.ElapsedMilliseconds<20000) {Application.DoEvents();System.Threading.Thread.Sleep(20);}
+                var fast=Directory.GetDirectories(results,"Resume-00000002-*").Single();
+                Check(start.Enabled && File.ReadAllText(Path.Combine(fast,"summary.txt")).Contains("Quick matches 2"),"GUI quick");
+                using(var offline=owner.OfflineDialog()) {
+                    offline.Opacity=0;offline.ShowInTaskbar=false;offline.Show();Application.DoEvents();
+                    offline.Controls.OfType<TextBox>().Single(x=>!x.ReadOnly).Text=results;
+                    var check=offline.Controls.OfType<Button>().Single(x=>x.Text=="Verify copy");
+                    Click(check);clock.Restart();
+                    while(!check.Enabled && clock.ElapsedMilliseconds<20000) {Application.DoEvents();System.Threading.Thread.Sleep(20);}
+                    Check(check.Enabled && offline.Controls.OfType<Label>().Any(x=>x.Text.Contains("2 matched")),"GUI offline check");
+                    using(var image=new Bitmap(offline.Width,offline.Height)) {
+                        offline.DrawToBitmap(image,new Rectangle(Point.Empty,offline.Size));
+                        image.Save("offline.png",System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    offline.Close();
+                }
+                job.Close();Application.DoEvents();
+                Console.WriteLine("PASS: archive, estimates, resume and offline verification via GUI on macOS-formatted image");
             }
             Check(!Array.Exists(Directory.GetFiles(b.Target),p=>p.EndsWith(".DS_Store")),"hide again");
             Console.WriteLine("PASS: new writable image, dotfile and folder filter, live updates and persisted setting on read-only remount");
@@ -77,6 +104,7 @@ static class ManagerTests {
     }
     public static int Run() {
         try {
+            TransferTests.Run();
             ArchiveTests.Run();
             RecoveryTests.Run();
             if(File.Exists("original.img")) try {CheckImages("original.img");} finally {Item.ClearTestSettings();}

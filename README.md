@@ -1,6 +1,6 @@
 <img align="left" src="Manager/WinHFSPlus.png" width="80" alt="">
 
-# WinHFS+ 0.13 preview
+# WinHFS+ 0.14 preview
 
 **Mac drives in Windows Explorer** · Windows 11 x64
 
@@ -18,10 +18,30 @@ On a read-only mount choose **Copy / scan**. Leave the root selected or pick an 
 - **Archival copy** also saves [Mac metadata](Mac-metadata.md#archival-copy) including FinderInfo, tags, comments, resource forks, ownership, permissions and other extended attributes. Keep the entire results folder. This is a portable preservation format. A macOS restore tool is not included.
 - **Preserve file hard links on NTFS** joins selected names that reference the same HFS+ file. Editing one linked name edits them all. Leave it off for independent files. Other destination filesystems get independent copies. Directory hard links and symbolic links are skipped.
 - **Copy and verify** streams logical file data, hashes it with SHA-256, flushes a new temporary file, reopens it and verifies its size and digest before moving it into place. Failed transfers can retry twice. Use **Pause** to keep both verified files and the current partial copy. No existing destination file is replaced.
-- **Resume copy** works after an app restart. Select the original results folder containing job.json from version 0.12 or later. Keep Data, LongNames, Pending and Metadata in place. The original source, hidden-file, copy mode and link settings are restored. Earlier 0.12 jobs resume as standard copies. Existing files are checked without changing their dates. Resume checks the volume identity, re-reads both sides of each completed file and compares saved partial bytes before appending. This saves destination writes but still reads the source. Conflicts are reported without overwriting existing files. Start a new job if the source changed. Resume uses the current source listing, not a snapshot. Keep the results folder private, trusted and unchanged. Each resume creates a separate Resume-* report folder.
+- **Resume copy** offers Full, Quick and Retry failed files only. See the options below.
 - **Scan for unreadable files** reads every selected data fork without exporting files. A clean read does not prove that the original file is undamaged. A scan checks file contents only.
 - **Open results** shows summary.txt, issues.txt, names.txt and manifest.jsonl. Reports contain private paths and file hashes. The manifest contains each exact catalog component and its parent ID. Hidden skips, unsupported items, failed reads and output errors are distinct. Failed directories may have uncounted descendants. Missing summary.txt means the job did not finish normally.
 - Windows-incompatible names use a reserved ~h~ prefix and ~XXXX escapes for UTF-16 code units. A reserved device name has its first character escaped. Overlong names and collisions use ~h~# plus a catalog ID. See names.txt for the original spelling. Long destination paths can be redirected under LongNames. Journal files and HFS+ private directories remain internal. This is a display mapping, not a rename on disk.
+
+## Check a copy without the Mac disk
+
+Choose **Verify existing copy** in the manager and select the original WinHFS results folder containing job.json. This works with Standard and Archival jobs from 0.12 onward. The checker reads the latest report and hashes recorded file contents, metadata records and their binary streams. It does not write into the archive. Review missing, changed and unreadable files, metadata failures, incomplete jobs, unsupported items and hidden skips separately.
+
+Keep the entire job folder, including checks.json and all Resume-* folders. Numbered 0.14 reports are selected by sequence. Older resume reports use their folder modification time. Reports made in 0.14 include checksums for the job and manifest. Older reports have only summary counts and individual hashes. This checks recorded bytes against a trusted inventory. It cannot prove the original selection was complete, detect unrelated extra files, verify hard link topology or authenticate an inventory replaced along with its checksums. Keep the originals.
+
+## Resume a copy
+
+On the same read-only volume, select **Copy / scan**, then **Resume copy**. Choose the original results folder. The source selection, visibility, archive and link settings are restored. 0.12 jobs resume as Standard. Each run creates a new report. Use a fresh job if the source changed.
+
+- **Full resume** is the default. It compares all completed data with the source and checks partial bytes before appending. Use it if a prior report is missing or damaged.
+- **Quick resume** checks the volume, catalog and content IDs, names, size, source dates and destination file identity and timestamps. It carries forward matching data hashes, checks archive metadata and validates partial bytes. Files without a saved identity, including legacy jobs, get a full comparison. Changes that preserve the checked fields can escape detection. Follow with **Verify existing copy**.
+- **Retry failed files only** targets recorded file errors in a finished job. It carries previous successes and exclusions into the new manifest without rechecking those files. Use Full resume for unfinished jobs, failed folders or a new inventory. Existing conflicting files are kept.
+
+## Monitor a transfer
+
+**Estimate totals before starting** makes a preliminary catalog pass. It adds total files, percentage, estimated time left and a space check. The estimate counts logical file data and archival stream bytes still needed. Filesystem allocation, reports, JSON and inaccessible items may require more space. The estimate can take time on a large disk. With it off, copying starts directly and the app still shows speed, progress, counts, issues and initial free space.
+
+Progress includes reading and verification. Speed averages source data read over elapsed transfer time. Quick matches and carried files do not count as freshly verified. **View issues** previews the first 20 problems. Read issues.txt for the full report. **Pause** keeps the dialog ready to resume. **Cancel** stops the transfer and closes the dialog while retaining partial files.
 
 ## Mount options
 
