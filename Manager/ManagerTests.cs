@@ -1,6 +1,7 @@
 #if CHECK_UI
 using System;
 using System.IO;
+using System.Linq;
 using System.Drawing;
 using System.Collections.Generic;
 using System.Windows.Forms;
@@ -9,7 +10,16 @@ static class ManagerTests {
     static void Preview(Fleet f,string name) {
         using(var form=new Manager(f,true)) {
             form.Opacity=0; form.ShowInTaskbar=false; form.Show(); Application.DoEvents();
-                if(name=="mounted") form.CheckTray();
+            if(name=="mounted") {
+                form.CheckTray();
+                using(var window=form.RecoveryDialog(f.Items[0])) {
+                    window.Opacity=0;window.ShowInTaskbar=false;window.Show();Application.DoEvents();
+                    using(var image=new Bitmap(window.Width,window.Height)) {
+                        window.DrawToBitmap(image,new Rectangle(Point.Empty,window.Size));
+                        image.Save("copy.png",System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
+            }
             using(var bmp=new Bitmap(form.Width,form.Height)) {
                 form.DrawToBitmap(bmp,new Rectangle(Point.Empty,form.Size));
                 bmp.Save(name+".png",System.Drawing.Imaging.ImageFormat.Png);
@@ -37,12 +47,29 @@ static class ManagerTests {
             Check(!b.HideMacFiles && !b.Writable && Array.Exists(Directory.GetDirectories(b.Target),p=>p.EndsWith(".Spotlight-V100")),"saved after remount");
             Check(File.ReadAllText(b.Target+"Visible.txt")=="kept","persisted data");
             b.SetHidden(true);
+            using(var owner=new Manager(fleet,true))
+            using(var job=owner.RecoveryDialog(b)) {
+                job.Opacity=0;job.ShowInTaskbar=false;job.Show();Application.DoEvents();
+                var dest=Directory.CreateDirectory(Path.GetFullPath("dialog-"+Guid.NewGuid().ToString("N")));
+                var inputs=job.Controls.OfType<TextBox>().ToArray();
+                inputs[1].Text=dest.FullName;
+                var start=job.Controls.OfType<Button>().Single(x=>x.Text=="Copy and verify");
+                start.PerformClick();
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                while(!start.Enabled && clock.ElapsedMilliseconds<20000) {Application.DoEvents();System.Threading.Thread.Sleep(20);}
+                Check(start.Enabled && Directory.GetFiles(dest.FullName,"Visible.txt",SearchOption.AllDirectories).Length==1,
+                    "GUI copy: "+String.Join(" ",job.Controls.OfType<Label>().Select(l=>l.Text)));
+                var summary=File.ReadAllText(Directory.GetFiles(dest.FullName,"summary.txt",SearchOption.AllDirectories).Single());
+                Check(summary.Contains("0 failed"),summary);
+                Console.WriteLine("PASS: verified copy via GUI on macOS-formatted image");
+            }
             Check(!Array.Exists(Directory.GetFiles(b.Target),p=>p.EndsWith(".DS_Store")),"hide again");
             Console.WriteLine("PASS: new writable image, dotfile and folder filter, live updates and persisted setting on read-only remount");
         }
     }
     public static int Run() {
         try {
+            RecoveryTests.Run();
             if(File.Exists("original.img")) try {CheckImages("original.img");} finally {Item.ClearTestSettings();}
             var attached=new List<Source>();
             int opened=0;

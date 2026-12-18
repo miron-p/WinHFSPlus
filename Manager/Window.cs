@@ -9,7 +9,7 @@ using System.Security.Principal;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
 
-sealed class Manager : Form {
+sealed partial class Manager : Form {
     static readonly Color Ink=Color.FromArgb(21,46,49), Muted=Color.FromArgb(77,100,107),
         Green=Color.FromArgb(7,111,94), Paper=Color.FromArgb(242,246,246), Line=Color.FromArgb(216,227,226);
     readonly Fleet fleet;
@@ -60,7 +60,7 @@ sealed class Manager : Form {
         fleet=model;test=testing;
         admin=testing ? !model.Items.Any(i=>i.Image) : new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
         using(var g=Graphics.FromHwnd(IntPtr.Zero)) scale=testing?1f:g.DpiX/96f;
-        AutoScaleMode=AutoScaleMode.None; Font=Face(14); Text="WinHFS+ 0.10 preview   •   Drive Manager";
+        AutoScaleMode=AutoScaleMode.None; Font=Face(14); Text="WinHFS+ 0.11 preview   •   Drive Manager";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         BackColor=Paper;ClientSize=new Size(S(812),S(590));StartPosition=FormStartPosition.CenterScreen;
@@ -185,7 +185,7 @@ sealed class Manager : Form {
             if(error==null) success=result+"   ·   "+elapsed.Elapsed.TotalSeconds.ToString("0.0")+" s";
             var mounted=fleet.Items.FirstOrDefault(x=>x.Mounted);
             if(mounted!=null) success+="   ·   "+mounted.Target;
-            Text="WinHFS+ 0.10 preview   •   "+(error==null?success:"Stopped: "+error);
+            Text="WinHFS+ 0.11 preview   •   "+(error==null?success:"Stopped: "+error);
         }
         busy=false;Cursor=Cursors.Default;
         if(error!=null || success!=null || fleet.Changed) Render(); else ControlsEnabled(true);
@@ -233,7 +233,8 @@ sealed class Manager : Form {
             rows.Controls.Add(p);
             var tag=TextAt(p,i.Image?(i.Writable?"R/W":"IMG"):i.Source.Usb?"USB":"DISK",14,16,50,46,12,Green,true);
             tag.TextAlign=ContentAlignment.MiddleCenter;tag.BackColor=Paper;
-            TextAt(p,i.Name,77,9,width-415,29,17,Ink,true);
+            var label=TextAt(p,i.Name,77,9,width-(i.Mounted && !i.Writable?475:415),29,17,Ink,true);
+            tips.SetToolTip(label,i.Name);
             string details=(i.Image?(i.Writable?"Writable copy":"Read-only image"):"Partition "+i.Index)+"   ·   "+i.Source.Caption+"   ·   "+(i.Journaled?"Journaled HFS+":i.Format)+"   ·   "+
                 (i.Size<1048576?(i.Size/1024)+" KiB":(i.Size/1073741824d).ToString("0.##")+" GiB");
             var sub=TextAt(p,i.Error??details,77,46,width-(i.Supported && i.Error==null?307:104),24,13,i.Error==null?Muted:Color.Firebrick);
@@ -258,7 +259,8 @@ sealed class Manager : Form {
             };
             if(i.Mounted) {
                 string target=i.Target.Length==3?i.Target:Path.GetFileName(i.Target);
-                var dest=TextAt(p,target,width-324,9,107,30,14,Green,true);
+                var dest=TextAt(p,target,width-390,9,i.Writable?172:49,30,14,Green,true);
+                if(!i.Writable) ActionAt(p,"Copy / scan",width-336,7,119,false,delegate {ShowRecovery(i);});
                 tips.SetToolTip(dest,i.Target);
                 ActionAt(p,"Open",width-208,7,78,true,delegate {Browse(i);});
                 ActionAt(p,"Unmount",width-121,7,108,false,delegate {Toggle(i);});

@@ -32,6 +32,12 @@ sealed class Item : IDisposable {
     public string Format;
     public bool Supported {get{return Format=="HFS+";}}
     WinHfs reader;
+    public Volume RecoverySource {
+        get {
+            if(!Mounted || Writable) throw new InvalidOperationException("Select a mounted read-only HFS+ volume.");
+            return reader.ReadOnlyView;
+        }
+    }
     public string PreferenceId;
     public bool HideMacFiles=true;
 #if CHECK_UI

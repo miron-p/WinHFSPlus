@@ -5,9 +5,12 @@ using System.Collections.Generic;
 
 sealed class Entry {
     public uint Id, Parent, Created, Modified, ChildCount;
-    public string Name;
+    public string Name,OriginalName,UnsupportedReason;
+    public bool Aliased;
+    public int InternalCount;
+    public string CatalogName {get{return OriginalName??Name;}}
     public bool Directory, Unsupported, Invisible;
-    public bool MacHidden {get{return Invisible || Name.StartsWith(".",StringComparison.Ordinal);}}
+    public bool MacHidden {get{return Invisible || CatalogName.StartsWith(".",StringComparison.Ordinal);}}
     public long Size,Mapped,InlineAt=-1;
     public byte[] Inline;
 #if WRITE_LAB
@@ -99,12 +102,17 @@ sealed partial class Volume {
         }
     }
     void Link(Entry parent,Entry e) {
-            if(e.Name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 || e.Name.Length==0 ||
-                e.Name.EndsWith(".") || e.Name.EndsWith(" ") ||
-                (e.Parent==2 && (e.Name==".journal" || e.Name==".journal_info_block" ||
-                e.Name.StartsWith(".HFS+ Private Directory Data")))) { Skipped++; return; }
-            Require(!parent.Children.ContainsKey(e.Name),"Windows filename collision");
-            parent.Children.Add(e.Name,e);
+        if(e.Parent==2 && (e.Name==".journal" || e.Name==".journal_info_block" ||
+            e.Name==".HFS+ Private Directory Data\r" || e.Name=="\0\0\0\0HFS+ Private Data")) {
+            parent.InternalCount++;Skipped++;return;
+        }
+        string display=MacNames.Windows(e.Name,e.Id);
+        if(parent.Children.ContainsKey(display)) display=MacNames.Short(e.Id);
+        if(display!=e.Name) {
+            e.OriginalName=e.CatalogName;
+            e.Name=display;e.Aliased=true;
+        }
+        parent.Children.Add(display,e);
     }
     void CheckJournal(uint infoBlock) {
         Require(infoBlock!=0,"Missing journal info");
@@ -148,10 +156,12 @@ sealed partial class Volume {
                 int type=U16(b,p);
                 if(type==3 || type==4) return null;
                 Require((type==1 || type==2) && p+(type==1?88:248)<=end,"Bad catalog record");
+                string rawName=UnicodeBE.GetString(b,start+8,chars*2);
+                string normalized=rawName.Normalize();
                 var e=new Entry { Directory=type==1, ChildCount=type==1?U32(b,p+4):0, Parent=U32(b,start+2), Id=U32(b,p+8),
                     Invisible=(U16(b,p+56)&0x4000)!=0,
                     Created=U32(b,p+12), Modified=U32(b,p+16),
-                    Name=UnicodeBE.GetString(b,start+8,chars*2).Normalize() };
+                    Name=normalized, OriginalName=normalized==rawName?null:rawName };
 #if WRITE_LAB
                 e.Record=offset+p;
 #endif
@@ -160,7 +170,9 @@ sealed partial class Volume {
                     int mode=U16(b,p+42)&0xf000;
                     e.Unsupported=(mode!=0 && mode!=0x8000) || (b[p+41]&32)!=0 ||
                         U32(b,p+48)==0x686c6e6b || U32(b,p+48)==0x66647270;
+                    if(e.Unsupported) e.UnsupportedReason=(b[p+41]&32)!=0?"Mac compression":mode==0xa000?"Symbolic link":"Hard link or special file";
                     Fork(e,b,p+88,e.Id);
+                    if(e.Unsupported && e.UnsupportedReason==null) e.UnsupportedReason="Unresolved data fork extents";
                     if(U64(b,p+168)!=0 || U32(b,p+180)!=0) {
                         var resource=new Entry();
                         Fork(resource,b,p+168,e.Id,255);AddMeta(e.Id,Resource,resource);

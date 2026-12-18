@@ -10,6 +10,12 @@ using VI=Fsp.Interop.VolumeInfo;
 
 partial class WinHfs : FileSystemBase {
     protected Volume v;
+    internal Volume ReadOnlyView {
+        get {
+            if(GetType()!=typeof(WinHfs)) throw new InvalidOperationException("Use a read-only mount.");
+            return v;
+        }
+    }
     public volatile bool HideMacFiles=false;
     readonly byte[] security;
     public WinHfs(Volume volume) {
@@ -99,7 +105,7 @@ partial class WinHfs : FileSystemBase {
         name=null; info=new Info(); return false;
     }
     static int Main(string[] a) {
-        Console.Error.WriteLine("WinHFS+ 0.10 preview | WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
+        Console.Error.WriteLine("WinHFS+ 0.11 preview | WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
         try {
             if(a.Length>0 && (a[0]=="metadata" || a[0]=="getattr" || a[0]=="mac-copy")) return Volume.MetadataCommand(a);
             if(a.Length==1 && a[0]=="test") { Tests.Run(); return 0; }

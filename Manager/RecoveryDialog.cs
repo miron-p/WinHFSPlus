@@ -1,0 +1,140 @@
+using System;
+using System.IO;
+using System.Drawing;
+using System.Diagnostics;
+using System.Threading;
+using System.Management;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+sealed partial class Manager {
+    void ShowRecovery(Item item) {
+        if(busy || !item.Mounted || item.Writable) return;
+        busy=true;
+        menu.Enabled=false;
+        try {using(var dialog=RecoveryDialog(item)) dialog.ShowDialog(this);}
+        finally {busy=false;menu.Enabled=true;}
+    }
+    Button JobButton(Form dialog,string text,int x,int y,int width,bool primary=false) {
+        var b=Place(dialog,new Button {Text=text,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,
+            Font=Face(14,true),BackColor=primary?Green:Color.White,ForeColor=primary?Color.White:Ink},x,y,width,36);
+        b.FlatAppearance.BorderColor=primary?Green:Line;
+        return b;
+    }
+    static string SourcePath(string root,string selection) {
+        string prefix=root.TrimEnd('\\')+"\\";
+        string full=selection.TrimEnd('\\')+"\\";
+        if(!full.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Choose a file or folder on "+root);
+        var remainder=full.Substring(prefix.Length).TrimEnd('\\');
+        foreach(var part in remainder.Split('\\'))
+            if(part=="." || part==".." || part.IndexOfAny(Path.GetInvalidFileNameChars())>=0)
+                throw new IOException("Use the name shown in Explorer.");
+        return "\\"+remainder;
+    }
+    static string DestinationFor(Item item,string root,string destination) {
+        var letters=item.Source.Letters==null?new string[0]:(System.Collections.Generic.IEnumerable<string>)item.Source.Letters().Values;
+        string path=Recovery.Destination(destination,root,letters);
+        if(item.Image) return path;
+        // A missing Windows letter mapping must never make a sibling partition
+        // on the source disk eligible for output.
+        using(var query=new ManagementObjectSearcher(@"root\Microsoft\Windows\Storage",
+            "SELECT DriveLetter,DiskNumber FROM MSFT_Partition"))
+        using(var partitions=query.Get()) {
+            bool found=false;
+            foreach(ManagementObject row in partitions) using(row) {
+                if(row["DriveLetter"]==null || Char.ToUpperInvariant(Convert.ToChar(row["DriveLetter"]))!=Char.ToUpperInvariant(path[0])) continue;
+                if(row["DiskNumber"]==null || Convert.ToUInt32(row["DiskNumber"])==item.Source.Number)
+                    throw new IOException("Choose a destination on a different physical disk.");
+                found=true;
+            }
+            if(!found) throw new IOException("Could not identify the destination disk. Choose a local Windows partition.");
+        }
+        return path;
+    }
+    internal Form RecoveryDialog(Item item) {
+        var form=new Form {Text="WinHFS+   •   Copy / scan",Icon=Icon,Font=Face(14),BackColor=Paper,
+            AutoScaleMode=AutoScaleMode.None,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,
+            MinimizeBox=true,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(S(672),S(460))};
+        TextAt(form,item.Name+"   ·   Read-only",24,14,622,36,21,Ink,true);
+        var copy=Place(form,new RadioButton {Text="Copy and verify",Checked=true,ForeColor=Green,Font=Face(15,true)},24,55,202,30);
+        var audit=Place(form,new RadioButton {Text="Scan for unreadable files",ForeColor=Ink,Font=Face(15,true)},240,55,350,30);
+        TextAt(form,"Source   ·   Leave the drive selected to process the entire volume.",24,91,624,25,14,Muted);
+        string root=item.Target;
+        var source=Place(form,new TextBox {Text=root,Font=Face(15)},24,125,430,30);
+        var file=JobButton(form,"File...",464,119,84);
+        var folderButton=JobButton(form,"Folder...",556,119,92);
+        var outputLabel=TextAt(form,"Destination for verified files and report",24,167,624,25,14,Muted);
+        var destination=Place(form,new TextBox {Font=Face(15)},24,200,510,30);
+        var choose=JobButton(form,"Browse...",544,194,104);
+        var hidden=Option(form,"Include Mac hidden files and folders",24,241,608);
+        hidden.Checked=!item.HideMacFiles;
+        var help=TextAt(form,"A new folder is created on a different disk. Each copy is checked with SHA-256.",24,275,624,25,14,Ink);
+        TextAt(form,"File contents only. Mac resource forks, permissions and extended attributes are excluded.",24,300,624,26,13,Muted);
+        var state=TextAt(form,"Ready",24,331,624,52,14,Ink,true);
+        var show=JobButton(form,"Open results",24,399,145);
+        show.Enabled=false;
+        var close=JobButton(form,"Close",361,399,110);
+        var start=JobButton(form,"Copy and verify",480,399,168,true);
+        string result=null;
+        CancellationTokenSource running=null;
+        copy.CheckedChanged+=delegate {
+            start.Text=copy.Checked?"Copy and verify":"Start scan";
+            outputLabel.Text=copy.Checked?"Destination for verified files and report":"Destination for report";
+            help.Text=copy.Checked?"A new folder is created on a different disk. Each copy is checked with SHA-256.":"Reads every selected file and saves a report. A full drive scan can take hours.";
+        };
+        file.Click+=delegate {
+            using(var pick=new OpenFileDialog {InitialDirectory=root,Title="Choose a source file",RestoreDirectory=true,DereferenceLinks=false})
+                if(pick.ShowDialog(form)==DialogResult.OK) source.Text=pick.FileName;
+        };
+        EventHandler pickFolder=delegate(object sender,EventArgs args) {
+            bool output=sender==choose;
+            using(var pick=new FolderBrowserDialog {Description=output?"Choose a local destination folder":"Choose a source folder",
+                SelectedPath=output?destination.Text:root,ShowNewFolderButton=false}) {
+                if(pick.ShowDialog(form)==DialogResult.OK) (output?destination:source).Text=pick.SelectedPath;
+            }
+        };
+        choose.Click+=pickFolder;folderButton.Click+=pickFolder;
+        show.Click+=delegate {
+            try {Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\""+result+"\"");}
+            catch(Exception e) {state.Text=e.Message;}
+        };
+        close.Click+=delegate {form.Close();};
+        form.FormClosing+=delegate(object sender,FormClosingEventArgs e) {
+            if(running==null) return;
+            e.Cancel=true;running.Cancel();close.Enabled=false;state.Text="Cancelling after the current disk operation...";
+        };
+        start.Click+=async delegate {
+            if(running!=null) return;
+            running=new CancellationTokenSource();
+            var controls=new Control[]{copy,audit,source,file,folderButton,destination,choose,hidden,start};
+            foreach(var c in controls) c.Enabled=false;
+            close.Text="Cancel";show.Enabled=false;result=null;
+            state.ForeColor=Ink;state.Text="Checking selection...";
+            Recovery job=null;
+            using(var timer=new System.Windows.Forms.Timer {Interval=250}) {
+                try {
+                    string relative=SourcePath(root,source.Text);
+                    string to=destination.Text;
+                    job=new Recovery(item.RecoverySource,copy.Checked,hidden.Checked,running.Token);
+                    timer.Tick+=delegate {if(!running.IsCancellationRequested) state.Text=job.Progress;};
+                    timer.Start();
+                    await Task.Run(delegate {
+                        job.Run(relative,DestinationFor(item,root,to));
+                    });
+                    state.Text=job.Summary;
+                    state.ForeColor=job.Failed+job.Unsupported==0 && !job.Cancelled?Green:Color.Maroon;
+                } catch(Exception ex) {
+                    state.ForeColor=Color.Maroon;state.Text="Incomplete. "+ex.GetBaseException().Message;
+                } finally {
+                    timer.Stop();running.Dispose();running=null;
+                    result=job==null?null:job.Folder;
+                    show.Enabled=result!=null && Directory.Exists(result);
+                    foreach(var c in controls) c.Enabled=true;
+                    close.Text="Close";close.Enabled=true;
+                }
+            }
+        };
+        return form;
+    }
+}

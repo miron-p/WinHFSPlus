@@ -1,6 +1,6 @@
 <img align="left" src="Manager/WinHFSPlus.png" width="80" alt="">
 
-# WinHFS+ 0.10 preview
+# WinHFS+ 0.11 preview
 
 **Mac drives in Windows Explorer** · Windows 11 x64
 
@@ -9,6 +9,15 @@ Mount clean, journaled HFS+ volumes read-only and copy files to Windows. Windows
 This unsigned preview is for trusted media. Install [WinFsp](https://winfsp.dev/) 2.1 or later in the 2.x series before mounting. WinHFS+ adds no service of its own.
 
 ![WinHFS+ Drive Manager with simulated HFS+ and exFAT partitions](Manager/DriveManager.png)
+
+## Copy and verify or scan for unreadable files
+
+On a read-only mount choose **Copy / scan**. Leave the root selected or pick an individual file or folder. Choose an existing local folder on another disk. The app creates a separate results directory for every run. Only include hidden items if you want to process them too. A skipped folder counts once, without traversing it.
+
+- **Copy and verify** streams the ordinary data fork, hashes it with SHA-256, flushes a new temporary file, reopens it and verifies its size and digest before moving it into place. Failed transfers can retry twice. Earlier verified files remain after cancellation. No existing destination file is replaced.
+- **Scan for unreadable files** reads every selected data fork without exporting files. A clean read does not prove that the original file is undamaged. These operations do not preserve or verify resource forks, Mac metadata, permissions or timestamps.
+- **Open results** shows summary.txt, issues.txt, names.txt and manifest.jsonl. Reports contain private paths and file hashes. The manifest contains each exact catalog component and its parent ID. Hidden skips, unsupported items, failed reads and output errors are distinct. Failed directories may have uncounted descendants. Missing summary.txt means the job did not finish normally.
+- Windows-incompatible names use a reserved ~h~ prefix and ~XXXX escapes for UTF-16 code units. A reserved device name has its first character escaped. Overlong names and collisions use ~h~# plus a catalog ID. See names.txt for the original spelling. Long destination paths can be redirected under LongNames. Journal files and HFS+ private directories remain internal. This is a display mapping, not a rename on disk.
 
 ## Mount options
 
@@ -128,7 +137,7 @@ The program reads the HFS+ header 1024 bytes after that start. Use scan-image an
 ## Read-only manager and CLI scope
 
 * Only clean HFS+ v4 volumes. Journaled images must have an internal journal with a valid header checksum and no outstanding transactions. These are preliminary checks, not a filesystem consistency check. No replay or writes.
-* No HFSX, APFS, encryption, transparent Mac compression, hard link resolution or symlink traversal. The extents tree must fit its own initial extents. Unsupported records may be hidden or inaccessible. Windows case folding and normalization can differ from macOS. Name collisions stop loading.
+* No HFSX, APFS, encryption, transparent Mac compression, hard link resolution or symlink traversal. The extents tree must fit its own initial extents. Unsupported records may be hidden or inaccessible. Windows case folding and normalization can differ from macOS. Windows-incompatible names and collisions receive aliases on read-only mounts. The experimental writer refuses images requiring aliases.
 * The old fixed catalog counts were removed. Read-only mounts cache visited folders and metadata in memory. Very large folders can still take time. Offline list and lab commands still load the full catalog. Do not rely on this preview for backups or data recovery.
 * Tests include synthetic structures, direct WinFsp callbacks and CLI extraction. Windows 11 Explorer displayed the demo root and Docs folder contents with WinFsp 2.2.26323. The mounted file matched the extracted file by SHA-256. Version 0.2 uses file-specific read and execute permissions to fix access denied on mount. Read-only metadata checks also used raw HFS+ partitions extracted from two public Mac release images.
 * Further testing should cover more Mac volumes and recovery after interrupted writes.

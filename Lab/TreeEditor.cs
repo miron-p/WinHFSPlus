@@ -34,7 +34,7 @@ sealed class TreeEditor {
         if(String.IsNullOrEmpty(name) || name.EndsWith(".") || name.EndsWith(" ") ||
             name.IndexOfAny(Path.GetInvalidFileNameChars())>=0) return false;
         string n=name.Normalize(NormalizationForm.FormD);
-        return n.Length<=255 && n.All(c=>(c>=32 && c<127) || (c>=0x300 && c<=0x36f));
+        return MacNames.Windows(name,0)==name && n.Length<=255 && n.All(c=>(c>=32 && c<127) || (c>=0x300 && c<=0x36f));
     }
 }
 
@@ -81,7 +81,7 @@ sealed partial class Draft {
             foreach(var r in f.Runs) claim(r.Item1,r.Item2);
         }
         foreach(var e in v.All) {
-            Check(!e.Unsupported && (e.Id==2 || e.Id>=16) ,"Unsupported link or catalog entry");
+            Check(!e.Aliased && !e.Unsupported && (e.Id==2 || e.Id>=16) ,"Unsupported link or catalog entry");
             byte[] body=v.Read(cat,e.Record,e.Directory?88:248);
             var row=new CatalogRow {Id=e.Id,Parent=e.Parent,Name=e.Name,Body=body};
             Check(row.PrivateFolder ? Journal.Get(body,4)==0 : TreeEditor.Legal(e.Name),"Unsupported name or populated private folder");

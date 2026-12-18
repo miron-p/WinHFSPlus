@@ -1,4 +1,4 @@
-# WinHFS+ Lab 0.10 preview • Writable image workspace
+# WinHFS+ Lab 0.11 preview • Writable image workspace
 
 ## Try it in Explorer
 
