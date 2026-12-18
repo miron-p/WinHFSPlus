@@ -1,6 +1,6 @@
 <img align="left" src="Manager/WinHFSPlus.png" width="80" alt="">
 
-# WinHFS+ 0.11 preview
+# WinHFS+ 0.12 preview
 
 **Mac drives in Windows Explorer** · Windows 11 x64
 
@@ -12,9 +12,10 @@ This unsigned preview is for trusted media. Install [WinFsp](https://winfsp.dev/
 
 ## Copy and verify or scan for unreadable files
 
-On a read-only mount choose **Copy / scan**. Leave the root selected or pick an individual file or folder. Choose an existing local folder on another disk. The app creates a separate results directory for every run. Only include hidden items if you want to process them too. A skipped folder counts once, without traversing it.
+On a read-only mount choose **Copy / scan**. Leave the root selected or pick an individual file or folder. Choose an existing local folder on another disk. Each new job gets a separate results directory. A resumed job reuses its data directory and adds a new report. Only include hidden items if you want to process them too. A skipped folder counts once, without traversing it.
 
-- **Copy and verify** streams the ordinary data fork, hashes it with SHA-256, flushes a new temporary file, reopens it and verifies its size and digest before moving it into place. Failed transfers can retry twice. Earlier verified files remain after cancellation. No existing destination file is replaced.
+- **Copy and verify** streams the ordinary data fork, hashes it with SHA-256, flushes a new temporary file, reopens it and verifies its size and digest before moving it into place. Failed transfers can retry twice. Use **Pause** to keep both verified files and the current partial copy. No existing destination file is replaced.
+- **Resume copy** works after an app restart. Select the original results folder containing job.json from version 0.12 or later. Keep Data, LongNames and Pending in place. The original source selection and hidden-file setting are restored. Resume checks the volume identity, re-reads both sides of each completed file and compares saved partial bytes before appending. This saves destination writes but still reads the source. Conflicts are reported without overwriting existing files. Start a new job if the source changed. Resume uses the current source listing, not a snapshot. Keep the results folder private, trusted and unchanged. Each resume creates a separate Resume-* report folder.
 - **Scan for unreadable files** reads every selected data fork without exporting files. A clean read does not prove that the original file is undamaged. These operations do not preserve or verify resource forks, Mac metadata, permissions or timestamps.
 - **Open results** shows summary.txt, issues.txt, names.txt and manifest.jsonl. Reports contain private paths and file hashes. The manifest contains each exact catalog component and its parent ID. Hidden skips, unsupported items, failed reads and output errors are distinct. Failed directories may have uncounted descendants. Missing summary.txt means the job did not finish normally.
 - Windows-incompatible names use a reserved ~h~ prefix and ~XXXX escapes for UTF-16 code units. A reserved device name has its first character escaped. Overlong names and collisions use ~h~# plus a catalog ID. See names.txt for the original spelling. Long destination paths can be redirected under LongNames. Journal files and HFS+ private directories remain internal. This is a display mapping, not a rename on disk.
@@ -138,7 +139,7 @@ The program reads the HFS+ header 1024 bytes after that start. Use scan-image an
 
 * Only clean HFS+ v4 volumes. Journaled images must have an internal journal with a valid header checksum and no outstanding transactions. These are preliminary checks, not a filesystem consistency check. No replay or writes.
 * No HFSX, APFS, encryption, transparent Mac compression, hard link resolution or symlink traversal. The extents tree must fit its own initial extents. Unsupported records may be hidden or inaccessible. Windows case folding and normalization can differ from macOS. Windows-incompatible names and collisions receive aliases on read-only mounts. The experimental writer refuses images requiring aliases.
-* The old fixed catalog counts were removed. Read-only mounts cache visited folders and metadata in memory. Very large folders can still take time. Offline list and lab commands still load the full catalog. Do not rely on this preview for backups or data recovery.
+* The old fixed catalog counts were removed. Read-only mounts retain at most 256 recent folder listings and target 200,000 cached entries. A single larger folder, active enumerations, overflow extents and open handles can require additional memory. External attribute lookup caches are cleared after 4,096 entries. Very large folders can still take time. Offline list and lab commands still load the full catalog. Do not rely on this preview for backups or data recovery.
 * Tests include synthetic structures, direct WinFsp callbacks and CLI extraction. Windows 11 Explorer displayed the demo root and Docs folder contents with WinFsp 2.2.26323. The mounted file matched the extracted file by SHA-256. Version 0.2 uses file-specific read and execute permissions to fix access denied on mount. Read-only metadata checks also used raw HFS+ partitions extracted from two public Mac release images.
 * Further testing should cover more Mac volumes and recovery after interrupted writes.
 

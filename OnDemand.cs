@@ -6,9 +6,20 @@ sealed partial class Volume {
     readonly bool lazy;
     Entry directoryTree;
     readonly object indexLock=new object();
-    readonly HashSet<uint> folders=new HashSet<uint>(),extentIDs=new HashSet<uint>(),attributeIDs=new HashSet<uint>();
+    readonly HashSet<uint> extentIDs=new HashSet<uint>(),attributeIDs=new HashSet<uint>();
     readonly Dictionary<Tuple<Entry,long>,byte[]> cache=new Dictionary<Tuple<Entry,long>,byte[]>();
-    readonly Dictionary<uint,string> failedFolders=new Dictionary<uint,string>();
+    // A very large open directory must fit as a unit for WinFsp marker seeks.
+    // Other listings are discarded oldest first. Active cursors retain their arrays.
+    sealed class Snapshot {
+        public uint Id;
+        public int Internal;
+        public Entry[] Rows;
+    }
+    readonly LinkedList<Snapshot> recent=new LinkedList<Snapshot>();
+    readonly Dictionary<uint,LinkedListNode<Snapshot>> loaded=new Dictionary<uint,LinkedListNode<Snapshot>>();
+    int cachedRows;
+    internal int RowBudget=200000;
+    internal int CachedRows {get{return cachedRows;}}
     byte[] Page(Entry tree,long offset,int length,bool sequential=false) {
         var key=Tuple.Create(tree,offset);
         byte[] b;
@@ -154,23 +165,42 @@ sealed partial class Volume {
     }
     public Entry[] Listing(Entry e) {
         lock(indexLock) {
-            if(e.Listing==null) {
-                EnsureChildren(e);
-                var entries=new Entry[e.Children.Count];
-                e.Children.Values.CopyTo(entries,0);
-                e.Listing=entries;
+            if(!lazy) {
+                if(e.Listing==null) {
+                    var array=new Entry[e.Children.Count];
+                    e.Children.Values.CopyTo(array,0);
+                    e.Listing=array;
+                }
+                return e.Listing;
             }
-            return e.Listing;
+            LinkedListNode<Snapshot> hit;
+            if(loaded.TryGetValue(e.Id,out hit)) {
+                recent.Remove(hit);recent.AddFirst(hit);
+                e.InternalCount=hit.Value.Internal;
+                return hit.Value.Rows;
+            }
+            while(recent.Count>0 && (recent.Count>=256 || cachedRows+(long)e.ChildCount>RowBudget)) Evict();
+            e.InternalCount=0;
+            try {
+                LoadFolder(e.Id,e);
+                var rows=new Entry[e.Children.Count];
+                e.Children.Values.CopyTo(rows,0);
+                while(recent.Count>0 && cachedRows+(long)rows.Length>RowBudget) Evict();
+                loaded.Add(e.Id,recent.AddFirst(new Snapshot {Id=e.Id,Internal=e.InternalCount,Rows=rows}));
+                cachedRows+=rows.Length;
+                return rows;
+            } catch {
+                // A failed read must not leave a partial directory behind on retry.
+                foreach(var child in e.Children.Values) nodes.Remove(child.Id);
+                throw;
+            } finally {e.ReleaseIndex();}
         }
     }
-    public void EnsureChildren(Entry e) {
-        if(!lazy || !e.Directory) return;
-        lock(indexLock) {
-            if(folders.Contains(e.Id)) return;
-            string error;
-            if(failedFolders.TryGetValue(e.Id,out error)) throw new IOException(error);
-            try {LoadFolder(e.Id,e);folders.Add(e.Id);}
-            catch(Exception ex) {failedFolders[e.Id]=ex.Message;throw;}
-        }
+    void Evict() {
+        var old=recent.Last.Value;
+        recent.RemoveLast();loaded.Remove(old.Id);
+        cachedRows-=old.Rows.Length;
+        foreach(var child in old.Rows) nodes.Remove(child.Id);
     }
+    public void EnsureChildren(Entry e) {if(lazy && e.Directory) Listing(e);}
 }

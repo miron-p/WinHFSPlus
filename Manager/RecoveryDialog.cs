@@ -58,8 +58,9 @@ sealed partial class Manager {
             MinimizeBox=true,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(S(672),S(460))};
         TextAt(form,item.Name+"   ·   Read-only",24,14,622,36,21,Ink,true);
         var copy=Place(form,new RadioButton {Text="Copy and verify",Checked=true,ForeColor=Green,Font=Face(15,true)},24,55,202,30);
-        var audit=Place(form,new RadioButton {Text="Scan for unreadable files",ForeColor=Ink,Font=Face(15,true)},240,55,350,30);
-        TextAt(form,"Source   ·   Leave the drive selected to process the entire volume.",24,91,624,25,14,Muted);
+        var audit=Place(form,new RadioButton {Text="Scan for unreadable files",ForeColor=Ink,Font=Face(15,true)},226,55,257,30);
+        var resume=Place(form,new RadioButton {Text="Resume copy",ForeColor=Ink,Font=Face(15,true)},490,55,156,30);
+        var sourceLabel=TextAt(form,"Source   ·   Leave the drive selected to process the entire volume.",24,91,624,25,14,Muted);
         string root=item.Target;
         var source=Place(form,new TextBox {Text=root,Font=Face(15)},24,125,430,30);
         var file=JobButton(form,"File...",464,119,84);
@@ -78,11 +79,20 @@ sealed partial class Manager {
         var start=JobButton(form,"Copy and verify",480,399,168,true);
         string result=null;
         CancellationTokenSource running=null;
-        copy.CheckedChanged+=delegate {
+        EventHandler changeMode=delegate {
+            source.Enabled=file.Enabled=folderButton.Enabled=hidden.Enabled=!resume.Checked;
+            sourceLabel.Text=resume.Checked?"Source and hidden-file settings will be read from job.json.":"Source   ·   Leave the drive selected to process the entire volume.";
+            if(resume.Checked) {
+                start.Text="Resume copy";
+                outputLabel.Text="Existing results folder containing job.json";
+                help.Text="Rechecks completed files and saved partial data. Conflicting files are kept.";
+                return;
+            }
             start.Text=copy.Checked?"Copy and verify":"Start scan";
             outputLabel.Text=copy.Checked?"Destination for verified files and report":"Destination for report";
             help.Text=copy.Checked?"A new folder is created on a different disk. Each copy is checked with SHA-256.":"Reads every selected file and saves a report. A full drive scan can take hours.";
         };
+        copy.CheckedChanged+=changeMode;resume.CheckedChanged+=changeMode;audit.CheckedChanged+=changeMode;
         file.Click+=delegate {
             using(var pick=new OpenFileDialog {InitialDirectory=root,Title="Choose a source file",RestoreDirectory=true,DereferenceLinks=false})
                 if(pick.ShowDialog(form)==DialogResult.OK) source.Text=pick.FileName;
@@ -102,25 +112,28 @@ sealed partial class Manager {
         close.Click+=delegate {form.Close();};
         form.FormClosing+=delegate(object sender,FormClosingEventArgs e) {
             if(running==null) return;
-            e.Cancel=true;running.Cancel();close.Enabled=false;state.Text="Cancelling after the current disk operation...";
+            e.Cancel=true;running.Cancel();close.Enabled=false;state.Text=audit.Checked?"Cancelling after the current disk operation...":"Pausing after the current disk operation...";
         };
         start.Click+=async delegate {
             if(running!=null) return;
             running=new CancellationTokenSource();
-            var controls=new Control[]{copy,audit,source,file,folderButton,destination,choose,hidden,start};
+            var controls=new Control[]{copy,resume,audit,source,file,folderButton,destination,choose,hidden,start};
             foreach(var c in controls) c.Enabled=false;
-            close.Text="Cancel";show.Enabled=false;result=null;
+            close.Text=audit.Checked?"Cancel":"Pause";show.Enabled=false;result=null;
             state.ForeColor=Ink;state.Text="Checking selection...";
             Recovery job=null;
             using(var timer=new System.Windows.Forms.Timer {Interval=250}) {
                 try {
-                    string relative=SourcePath(root,source.Text);
+                    bool continuing=resume.Checked;
+                    string relative=continuing?null:SourcePath(root,source.Text);
                     string to=destination.Text;
-                    job=new Recovery(item.RecoverySource,copy.Checked,hidden.Checked,running.Token);
+                    job=new Recovery(item.RecoverySource,!audit.Checked,hidden.Checked,running.Token);
                     timer.Tick+=delegate {if(!running.IsCancellationRequested) state.Text=job.Progress;};
                     timer.Start();
                     await Task.Run(delegate {
-                        job.Run(relative,DestinationFor(item,root,to));
+                        var folder=DestinationFor(item,root,to);
+                        if(continuing) job.Resume(folder);
+                        else job.Run(relative,folder);
                     });
                     state.Text=job.Summary;
                     state.ForeColor=job.Failed+job.Unsupported==0 && !job.Cancelled?Green:Color.Maroon;
@@ -128,9 +141,13 @@ sealed partial class Manager {
                     state.ForeColor=Color.Maroon;state.Text="Incomplete. "+ex.GetBaseException().Message;
                 } finally {
                     timer.Stop();running.Dispose();running=null;
-                    result=job==null?null:job.Folder;
+                    result=job==null?null:job.ReportFolder;
                     show.Enabled=result!=null && Directory.Exists(result);
                     foreach(var c in controls) c.Enabled=true;
+                    if(job!=null && job.Cancelled && !audit.Checked && job.Folder!=null) {
+                        destination.Text=job.Folder;resume.Checked=true;
+                    }
+                    changeMode(null,EventArgs.Empty);
                     close.Text="Close";close.Enabled=true;
                 }
             }

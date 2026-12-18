@@ -1,4 +1,4 @@
-# WinHFS+ 0.11 preview • Mac metadata and large volumes
+# WinHFS+ 0.12 preview • Mac metadata and large volumes
 
 ## What the drive shows
 

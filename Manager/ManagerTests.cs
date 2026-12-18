@@ -61,7 +61,13 @@ static class ManagerTests {
                     "GUI copy: "+String.Join(" ",job.Controls.OfType<Label>().Select(l=>l.Text)));
                 var summary=File.ReadAllText(Directory.GetFiles(dest.FullName,"summary.txt",SearchOption.AllDirectories).Single());
                 Check(summary.Contains("0 failed"),summary);
-                Console.WriteLine("PASS: verified copy via GUI on macOS-formatted image");
+                var results=Directory.GetDirectories(dest.FullName).Single();
+                job.Controls.OfType<RadioButton>().Single(x=>x.Text=="Resume copy").Checked=true;
+                inputs[1].Text=results;start.PerformClick();clock.Restart();
+                while(!start.Enabled && clock.ElapsedMilliseconds<20000) {Application.DoEvents();System.Threading.Thread.Sleep(20);}
+                var resumed=Directory.GetDirectories(results,"Resume-*").Single();
+                Check(start.Enabled && File.ReadAllText(Path.Combine(resumed,"summary.txt")).Contains("Existing verified files 2"),"GUI resume");
+                Console.WriteLine("PASS: verified copy and resume via GUI on macOS-formatted image");
             }
             Check(!Array.Exists(Directory.GetFiles(b.Target),p=>p.EndsWith(".DS_Store")),"hide again");
             Console.WriteLine("PASS: new writable image, dotfile and folder filter, live updates and persisted setting on read-only remount");

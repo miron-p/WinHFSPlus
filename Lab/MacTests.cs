@@ -98,11 +98,16 @@ static class MacTests {
         e.Change(d=>d.Move(19,"\\Moved",false));
         var after=new Volume(mem,0,mem.Length,true);
         after.EnsureChildren(after.Root);
-        var map=after.Streams(after.Find("\\Moved").Id);
+        var openFile=after.Find("\\Moved");
+        var map=after.Streams(openFile.Id);
         foreach(var name in new[]{Volume.Resource,"org.winhfsplus.large"}) {
             Check(map[name].Runs.Count>8 && after.Read(map[name],0,bytes.Length).SequenceEqual(bytes),"fragmented "+name);
         }
         Check(after.ById(file).Runs.Count>8 && after.Read(after.ById(file),0,bytes.Length).SequenceEqual(bytes),"fragmented data");
+        after.RowBudget=1;
+        after.Listing(after.Find(@"\Documents"));
+        var held=after.Streams(openFile);
+        Check(held[Volume.Resource].Size==bytes.Length && after.Read(held[Volume.Finder],0,32).SequenceEqual(finder),"metadata after eviction");
         Check(after.Read(map[Volume.Finder],0,32).SequenceEqual(finder) &&
             after.Read(map["org.winhfsplus.tag"],0,tags.Length).SequenceEqual(tags),"FinderInfo and inline");
         e.Change(d=>d.Metadata(19,"org.winhfsplus.large",tags));

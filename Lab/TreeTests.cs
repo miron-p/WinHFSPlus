@@ -89,12 +89,17 @@ static class TreeTests {
         Journal.Put(disk,h,capacity*4096,8);Journal.Put(disk,h+12,capacity);
         Journal.Put(disk,h+16,317);Journal.Put(disk,h+20,capacity);
         var stream=new CountReads(disk);
-        var lazy=new Volume(stream,0,disk.Length,true);
+        var lazy=new Volume(stream,0,disk.Length,true){RowBudget=100};
         var all=new Volume(new MemoryStream(disk,false),0);
         var list=lazy.Listing(lazy.Find(@"\Large"));
         Check(list.Length==5000 && list.Select(e=>e.Name).SequenceEqual(all.Find(@"\Large").Children.Keys),"large catalog order");
         Check(stream.Reads<80,"catalog reads were not batched");
         Console.WriteLine("PASS | 5,000-file indexed catalog matches full scan in "+stream.Reads+" reads");
+        var old=list[123];
+        Check(lazy.Listing(lazy.Root).Length==1 && lazy.CachedRows==1,"evict oversized listing");
+        Check(lazy.Find(@"\Large\File00123").Id==old.Id && lazy.CachedRows==5000,"reopen oversized listing");
+        Check(list[123]==old,"cursor survives eviction");
+        Console.WriteLine("PASS | bounded listing cache, reload, active cursor");
     }
     public static void Run() {
         CheckLargeDirectory();

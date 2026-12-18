@@ -10,18 +10,31 @@ using System.Collections.Generic;
 // Data fork only. No path supplied by the source is used to open the source disk.
 sealed class Recovery {
     readonly Volume volume;
-    readonly bool copy,includeHidden;
+    readonly bool copy;
+    bool includeHidden,resuming;
     readonly CancellationToken cancel;
     readonly JavaScriptSerializer json=new JavaScriptSerializer();
     readonly byte[] buffer=new byte[1024*1024];
     StreamWriter manifest,issues,names;
-    public string Folder,Summary;
+    public string Folder,Summary,ReportFolder;
+    public int Reused,Continued;
+    public long ReusedBytes;
+    sealed class State {
+        public int Version {get;set;}
+        public string Volume {get;set;}
+        public string Source {get;set;}
+        public bool IncludeHidden {get;set;}
+    }
+    string Identity {get{return volume.VolumeId+"-"+volume.Root.Created+"-"+volume.Capacity;}}
+    string Pending {get{return Path.Combine(Folder,"Pending");}}
+    string Report(string name) {return Path.Combine(ReportFolder,name);}
     public volatile string Progress="Preparing...";
     public int Good,Failed,Unsupported,Hidden,Folders,Retries,Renamed,Unreadable,DestinationErrors;
     public long Bytes;
     public bool Cancelled;
 #if CHECK_UI
     public Action<string> BeforeVerify;
+    public Action<long> AfterWrite;
 #endif
     public Recovery(Volume v,bool copying,bool hidden,CancellationToken token) {
         volume=v;copy=copying;includeHidden=hidden;cancel=token;
@@ -56,14 +69,45 @@ sealed class Recovery {
         if(Directory.Exists(Folder)) throw new IOException("Output folder already exists.");
         Directory.CreateDirectory(Folder);
         CheckDirectory(Folder);
-        using(manifest=NewLog(Path.Combine(Folder,"manifest.jsonl")))
-        using(names=NewLog(Path.Combine(Folder,"names.txt")))
-        using(issues=NewLog(Path.Combine(Folder,"issues.txt"))) {
+        ReportFolder=Folder;
+        if(!copy) {Process(relative);return;}
+        string state=Path.Combine(Folder,"job.json");
+        using(var file=new FileStream(state,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+            var bytes=Encoding.UTF8.GetBytes(json.Serialize(new State {Version=1,Source=relative,Volume=Identity,IncludeHidden=includeHidden}));
+            file.Write(bytes,0,bytes.Length);file.Flush(true);
+            Process(relative);
+        }
+    }
+    public void Resume(string folder) {
+        if(!copy) throw new InvalidOperationException("Only copy jobs can resume.");
+        CheckDirectory(folder);
+        string state=Path.Combine(folder,"job.json");
+        if(!File.Exists(state) || (File.GetAttributes(state)&FileAttributes.ReparsePoint)!=0)
+            throw new IOException("Select the original WinHFS results folder containing job.json.");
+        using(var file=new FileStream(state,FileMode.Open,FileAccess.Read,FileShare.None))
+        using(var reader=new StreamReader(file,Encoding.UTF8)) {
+            if(file.Length>65536) throw new IOException("Invalid job record.");
+            var job=json.Deserialize<State>(reader.ReadToEnd());
+            if(job==null || job.Version!=1 || job.Volume!=Identity || String.IsNullOrEmpty(job.Source) || job.Source[0]!='\\')
+                throw new IOException("Wrong source volume or invalid copy job.");
+            includeHidden=job.IncludeHidden;resuming=true;
+            Folder=folder;
+            ReportFolder=Path.Combine(Folder,"Resume-"+Guid.NewGuid().ToString("N").Substring(0,8));
+            Directory.CreateDirectory(ReportFolder);CheckDirectory(ReportFolder);
+            Process(job.Source);
+        }
+    }
+    void Process(string relative) {
+        using(manifest=NewLog(Report("manifest.jsonl")))
+        using(names=NewLog(Report("names.txt")))
+        using(issues=NewLog(Report("issues.txt"))) {
             try {
                 cancel.ThrowIfCancellationRequested();
                 if(copy) {
-                    Directory.CreateDirectory(Path.Combine(Folder,"Data"));
-                    Directory.CreateDirectory(Path.Combine(Folder,"LongNames"));
+                    foreach(string part in new[]{"Data","LongNames","Pending"}) {
+                        string dir=Path.Combine(Folder,part);
+                        Directory.CreateDirectory(dir);CheckDirectory(dir);
+                    }
                 }
                 Entry start=null;
                 try {start=volume.Find(relative);}
@@ -75,12 +119,14 @@ sealed class Recovery {
                 }
             } catch(OperationCanceledException) {Cancelled=true;}
             manifest.Flush();issues.Flush();names.Flush();
-            Summary=(Cancelled?"Cancelled. Incomplete. ":Failed+Unsupported>0?"Finished with issues. ":"Finished. ")+
+            Summary=(Cancelled?(copy?"Paused. Resume from the results folder. ":"Scan cancelled. " ):Failed+Unsupported>0?"Finished with issues. ":"Finished. ")+
                 Good+(copy?" verified":" readable")+", "+Failed+" failed, "+Unsupported+" unsupported, "+Hidden+" hidden skipped.";
-            using(var log=NewLog(Path.Combine(Folder,"summary.txt"))) {
+            using(var log=NewLog(Report("summary.txt"))) {
                 log.WriteLine(Summary);
                 log.WriteLine("Volume "+json.Serialize(volume.Root.CatalogName)+"   Selection "+json.Serialize(relative));
                 log.WriteLine("Bytes checked "+Bytes+"   Folders listed "+Folders+"   Retries "+Retries);
+                log.WriteLine("Existing verified files "+Reused+"   Partial files continued "+Continued+"   Reused bytes "+ReusedBytes);
+                if(copy) log.WriteLine("To resume, choose the original results folder containing job.json. Keep Pending intact.");
                 log.WriteLine("Source errors "+Unreadable+"   Destination or verification errors "+DestinationErrors+"   Mapped names "+Renamed);
                 log.WriteLine("Data forks only. Resource forks, attributes and permissions are outside this check.");
                 log.WriteLine("Each skipped or failed folder counts once. Its descendants are not counted. Journal and HFS+ private records are excluded.");
@@ -126,7 +172,7 @@ sealed class Recovery {
         if(copy) {
             try {
                 var target=Path.Combine(Folder,output);
-                if(output!="Data" && Directory.Exists(target)) throw new IOException("Destination folder already exists");
+                if(!resuming && output!="Data" && Directory.Exists(target)) throw new IOException("Destination folder already exists");
                 Directory.CreateDirectory(target);
                 CheckDirectory(target);
             } catch(Exception ex) {if(!Expected(ex))throw;Problem(e,path,"destination",ex.Message);return;}
@@ -142,68 +188,103 @@ sealed class Recovery {
             Walk(child,next,Path.Combine(output,child.Name),depth+1);
         }
     }
+    // Never append to an existing link, or follow a reparse point in a resumed job.
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle handle,
+        [System.Runtime.InteropServices.Out] uint[] info);
+    static void CheckFilePath(string file) {
+        CheckDirectory(Path.GetDirectoryName(file));
+        if(File.Exists(file) && (File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)
+            throw new InvalidDataException("A linked destination cannot be reused.");
+    }
+    readonly byte[] compare=new byte[1024*1024];
     void CheckFile(Entry e,string path,string output) {
-        string hash=null;
+        string target=copy?Path.Combine(Folder,output):null;
+        string temp=copy?Path.Combine(Pending,e.Id.ToString("X8")+".part"):null;
         for(int attempt=0;attempt<3;attempt++) {
             cancel.ThrowIfCancellationRequested();
-            string stage="destination";
-            string temp=copy?Path.Combine(Folder,"partial-"+Guid.NewGuid().ToString("N")):null;
-            bool created=false;
+            string stage="destination",hash=null;
+            bool exists=false;
+            long prefix=0;
             try {
-                using(var writer=copy?new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None):null)
+                if(copy) {
+                    CheckFilePath(target);
+                    exists=resuming && File.Exists(target);
+                    if(!exists) CheckFilePath(temp);
+                }
+                using(var writer=copy && !exists?new FileStream(temp,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None):null)
                 using(var sha=SHA256.Create()) {
-                    created=copy;
+                    if(writer!=null) {
+                        var info=new uint[13];
+                        if(!GetFileInformationByHandle(writer.SafeFileHandle,info) || info[10]!=1)
+                            throw new InvalidDataException("Unsafe or inaccessible partial file.");
+                        prefix=writer.Length;
+                        if(prefix>e.Size) throw new InvalidDataException("Partial copy exceeds source size. Start a new job.");
+                    }
                     for(long pos=0;pos<e.Size;) {
                         cancel.ThrowIfCancellationRequested();
                         stage="source";
-                        var chunk=volume.Read(e,pos,(int)Math.Min(buffer.Length,e.Size-pos));
-                        sha.TransformBlock(chunk,0,chunk.Length,null,0);
+                        int n=(int)Math.Min(buffer.Length,e.Size-pos);
+                        volume.ReadInto(e,pos,buffer,n);
+                        sha.TransformBlock(buffer,0,n,null,0);
                         stage="destination";
-                        if(copy) writer.Write(chunk,0,chunk.Length);
-                        pos+=chunk.Length;
-                        if(e.Size>buffer.Length) Progress="Reading "+path+"   "+(pos/1048576)+" / "+(e.Size/1048576)+" MiB";
+                        if(writer!=null) {
+                            int kept=(int)Math.Min(n,Math.Max(0,prefix-pos));
+                            for(int at=0;at<kept;) {
+                                int got=writer.Read(compare,at,kept-at);
+                                if(got==0) throw new EndOfStreamException();
+                                at+=got;
+                            }
+                            for(int i=0;i<kept;i++) if(buffer[i]!=compare[i])
+                                throw new InvalidDataException("Partial file differs from source. Kept untouched. Start a new job.");
+                            if(kept<n) writer.Write(buffer,kept,n-kept);
+#if CHECK_UI
+                            if(AfterWrite!=null) AfterWrite(pos+n);
+#endif
+                        }
+                        pos+=n;
+                        if(e.Size>buffer.Length) Progress=(pos<=prefix?"Checking saved data":"Reading")+"   "+(pos/1048576)+" / "+(e.Size/1048576)+" MiB   "+path;
                     }
                     sha.TransformFinalBlock(buffer,0,0);
                     hash=BitConverter.ToString(sha.Hash).Replace("-","");
-                    if(copy) writer.Flush(true);
+                    if(writer!=null) writer.Flush(true);
                 }
                 if(copy) {
                     stage="verification";
                     Progress="Verifying   ·   "+Good+" OK   ·   "+path;
 #if CHECK_UI
-                    if(BeforeVerify!=null) BeforeVerify(temp);
+                    if(!exists && BeforeVerify!=null) BeforeVerify(temp);
 #endif
-                    using(var f=File.OpenRead(temp))
+                    using(var f=File.OpenRead(exists?target:temp))
                     using(var sha=SHA256.Create()) {
-                        if(f.Length!=e.Size) throw new IOException("Length mismatch");
+                        if(f.Length!=e.Size) throw new InvalidDataException("Length mismatch. Existing data kept.");
                         int n;
                         while((n=f.Read(buffer,0,buffer.Length))>0) {
                             cancel.ThrowIfCancellationRequested();
                             sha.TransformBlock(buffer,0,n,null,0);
                         }
                         sha.TransformFinalBlock(buffer,0,0);
-                        if(hash!=BitConverter.ToString(sha.Hash).Replace("-","")) throw new IOException("SHA-256 mismatch");
+                        if(hash!=BitConverter.ToString(sha.Hash).Replace("-","")) throw new InvalidDataException("SHA-256 mismatch. Existing data kept.");
                     }
                     cancel.ThrowIfCancellationRequested();
                     stage="destination";
-                    var target=Path.Combine(Folder,output);
-                    CheckDirectory(Path.GetDirectoryName(target));
-                    File.Move(temp,target);
-                    created=false;
+                    if(exists) {Reused++;ReusedBytes+=e.Size;}
+                    else {
+                        CheckDirectory(Path.GetDirectoryName(target));
+                        File.Move(temp,target);
+                        if(prefix>0) {Continued++;ReusedBytes+=prefix;}
+                    }
                 }
             } catch(Exception ex) {
                 if(!Expected(ex)) throw;
-                if(stage=="destination" && (ex.HResult&65535)==112) throw new IOException("Destination full. The job stopped before all files were checked.",ex);
-                if(attempt<2 && ex is IOException && !(ex is PathTooLongException) && !(ex is FileNotFoundException) &&
-                    (ex.HResult&65535)!=112) {
+                if(stage=="destination" && (ex.HResult&65535)==112) throw new IOException("Destination full. Resume after freeing space.",ex);
+                if(attempt<2 && ex is IOException && !(ex is PathTooLongException) && !(ex is FileNotFoundException)) {
                     Retries++;cancel.WaitHandle.WaitOne(200*(attempt+1));continue;
                 }
                 Problem(e,path,stage,ex.Message);return;
-            } finally {
-                if(created) File.Delete(temp);
             }
             Good++;Bytes+=e.Size;
-            Record(e,path,copy?output:null,copy?"verified":"readable",hash,null);
+            Record(e,path,copy?output:null,!copy?"readable":exists?"reverified":prefix>0?"continued":"verified",hash,null);
             return;
         }
     }

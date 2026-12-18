@@ -13,9 +13,32 @@ sealed partial class Volume {
     static readonly UnicodeEncoding UnicodeBE=new UnicodeEncoding(true,false,true);
     public Dictionary<string,Entry> Streams(uint id) {
         lock(indexLock) {
-            if(lazy && !attributeIDs.Contains(id)) { ReadAttributes(id);attributeIDs.Add(id); }
+            if(lazy) {
+                Entry entry;
+                if(!nodes.TryGetValue(id,out entry)) throw new IOException("Entry no longer cached");
+                return Streams(entry);
+            }
             Dictionary<string,Entry> map;
             return Metadata.TryGetValue(id,out map)?map:new Dictionary<string,Entry>(StringComparer.Ordinal);
+        }
+    }
+    // Open handles keep the inline FinderInfo and resource descriptor even if
+    // their parent listing is evicted. External attribute pages are reloadable.
+    public Dictionary<string,Entry> Streams(Entry entry) {
+        if(!lazy) return Streams(entry.Id);
+        lock(indexLock) {
+            uint id=entry.Id;
+            if(!attributeIDs.Contains(id)) {
+                if(attributeIDs.Count>=4096) {attributeIDs.Clear();Metadata.Clear();}
+                try {ReadAttributes(id);attributeIDs.Add(id);}
+                catch {Metadata.Remove(id);throw;}
+            }
+            Dictionary<string,Entry> stored;
+            var map=Metadata.TryGetValue(id,out stored)?new Dictionary<string,Entry>(stored,StringComparer.Ordinal):
+                new Dictionary<string,Entry>(StringComparer.Ordinal);
+            if(entry.FinderBytes!=null) map.Add(Finder,new Entry {Id=id,Name=Finder,Inline=entry.FinderBytes,Size=32});
+            if(entry.ResourceEntry!=null) map.Add(Resource,entry.ResourceEntry);
+            return map;
         }
     }
     void AddMeta(uint id,string name,Entry value) {
@@ -124,7 +147,8 @@ sealed partial class Volume {
         // macOS stores FinderInfo inside the catalog record, outside the attribute tree.
         if(!Enumerable.Range(p+48,32).Any(i=>b[i]!=0)) return;
         var finder=new byte[32];Array.Copy(b,p+48,finder,0,32);
-        AddMeta(e.Id,Finder,new Entry {Inline=finder,Size=32});
+        if(lazy) e.FinderBytes=finder;
+        else AddMeta(e.Id,Finder,new Entry {Inline=finder,Size=32});
     }
     public static void Export(Volume v,Entry e,string file) {
         Require(e!=null && !e.Directory && !e.Unsupported,"Missing or unsupported stream");

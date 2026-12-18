@@ -105,7 +105,7 @@ partial class WinHfs : FileSystemBase {
         name=null; info=new Info(); return false;
     }
     static int Main(string[] a) {
-        Console.Error.WriteLine("WinHFS+ 0.11 preview | WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
+        Console.Error.WriteLine("WinHFS+ 0.12 preview | WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
         try {
             if(a.Length>0 && (a[0]=="metadata" || a[0]=="getattr" || a[0]=="mac-copy")) return Volume.MetadataCommand(a);
             if(a.Length==1 && a[0]=="test") { Tests.Run(); return 0; }

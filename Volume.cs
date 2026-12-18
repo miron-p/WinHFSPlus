@@ -12,7 +12,9 @@ sealed class Entry {
     public bool Directory, Unsupported, Invisible;
     public bool MacHidden {get{return Invisible || CatalogName.StartsWith(".",StringComparison.Ordinal);}}
     public long Size,Mapped,InlineAt=-1;
-    public byte[] Inline;
+    public byte[] Inline,FinderBytes;
+    public Entry ResourceEntry;
+    internal void ReleaseIndex() {children=null;}
 #if WRITE_LAB
     public long Record;
 #endif
@@ -104,6 +106,7 @@ sealed partial class Volume {
     void Link(Entry parent,Entry e) {
         if(e.Parent==2 && (e.Name==".journal" || e.Name==".journal_info_block" ||
             e.Name==".HFS+ Private Directory Data\r" || e.Name=="\0\0\0\0HFS+ Private Data")) {
+            if(lazy) nodes.Remove(e.Id);
             parent.InternalCount++;Skipped++;return;
         }
         string display=MacNames.Windows(e.Name,e.Id);
@@ -137,18 +140,22 @@ sealed partial class Volume {
             U64(j,8)==U64(j,16),"Journal needs replay or has invalid offsets");
     }
     public byte[] Read(Entry e,long offset,int count) {
-        if(e.Unsupported || e.Directory) throw new NotSupportedException();
         Require(offset>=0 && count>=0 && offset<=e.Size-count,"Invalid file range");
-        if(e.InlineAt>=0) return Read(Attributes,e.InlineAt+offset,count);
-        byte[] b=new byte[count]; int pos=0;
-        if(e.Inline!=null) {Array.Copy(e.Inline,offset,b,0,count);return b;}
+        var b=new byte[count];ReadInto(e,offset,b,count);return b;
+    }
+    public void ReadInto(Entry e,long offset,byte[] b,int count) {
+        if(e.Unsupported || e.Directory) throw new NotSupportedException();
+        Require(offset>=0 && count>=0 && offset<=e.Size-count && count<=b.Length,"Invalid file range");
+        if(e.InlineAt>=0) {ReadInto(Attributes,e.InlineAt+offset,b,count);return;}
+        int pos=0;
+        if(e.Inline!=null) {Array.Copy(e.Inline,offset,b,0,count);return;}
         foreach(var r in e.Runs) {
             if(offset>=r.Item2) { offset-=r.Item2; continue; }
             int n=(int)Math.Min(count-pos,r.Item2-offset);
             ReadAt(r.Item1+offset,b,pos,n); pos+=n; offset=0;
             if(pos==count) break;
         }
-        Require(pos==count,"Incomplete fork"); return b;
+        Require(pos==count,"Incomplete fork");
     }
     Entry ParseRecord(byte[] b,int start,int end,long offset) {
                 int chars=U16(b,start+6), p=start+8+2*chars;
@@ -175,7 +182,9 @@ sealed partial class Volume {
                     if(e.Unsupported && e.UnsupportedReason==null) e.UnsupportedReason="Unresolved data fork extents";
                     if(U64(b,p+168)!=0 || U32(b,p+180)!=0) {
                         var resource=new Entry();
-                        Fork(resource,b,p+168,e.Id,255);AddMeta(e.Id,Resource,resource);
+                        Fork(resource,b,p+168,e.Id,255);
+                        if(lazy) {resource.Id=e.Id;resource.Name=Resource;e.ResourceEntry=resource;}
+                        else AddMeta(e.Id,Resource,resource);
                     }
                 }
                 Require(!nodes.ContainsKey(e.Id),"Duplicate catalog ID");
@@ -207,8 +216,17 @@ sealed partial class Volume {
         foreach(string part in path.Normalize().Split(new[]{'\\'},StringSplitOptions.RemoveEmptyEntries))
         {
             if(!e.Directory) return null;
-            EnsureChildren(e);
-            if(!e.Children.TryGetValue(part,out e)) return null;
+            if(lazy) {
+                var entries=Listing(e);
+                int lo=0,hi=entries.Length;
+                while(lo<hi) {
+                    int mid=lo+(hi-lo)/2;
+                    if(StringComparer.OrdinalIgnoreCase.Compare(entries[mid].Name,part)<0) lo=mid+1;
+                    else hi=mid;
+                }
+                if(lo==entries.Length || !String.Equals(entries[lo].Name,part,StringComparison.OrdinalIgnoreCase)) return null;
+                e=entries[lo];
+            } else if(!e.Children.TryGetValue(part,out e)) return null;
         }
         return e;
     }

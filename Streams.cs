@@ -7,7 +7,7 @@ partial class WinHfs {
     // Streams are exposed by the read-only adapter only. Lab operations use
     // explicit metadata commands so a stream can never alias a writable data fork.
     IEnumerable<Entry> Visible(Entry file) {
-        return v.Streams(file.Id).Values.Where(f=>!f.Unsupported &&
+        return v.Streams(file).Values.Where(f=>!f.Unsupported &&
             f.Name.IndexOfAny(Path.GetInvalidFileNameChars())<0)
             .GroupBy(f=>f.Name,StringComparer.OrdinalIgnoreCase).Where(g=>g.Count()==1).Select(g=>g.First());
     }

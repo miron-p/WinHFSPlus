@@ -89,9 +89,32 @@ static class RecoveryTests {
             !Directory.GetFiles(mismatch.Folder,"partial-*").Any(),"corrupt output published");
         using(var cts=new CancellationTokenSource()) {
             var cancelled=new Recovery(v,true,false,cts.Token);
-            cancelled.BeforeVerify=p=>cts.Cancel();
+            cancelled.AfterWrite=n=>cts.Cancel();
             cancelled.Run(@"\z-large.dat",dir);
-            Check(cancelled.Cancelled && cancelled.Good==0 && !Directory.GetFiles(cancelled.Folder,"partial-*").Any(),"cancel");
+            var partial=Directory.GetFiles(Path.Combine(cancelled.Folder,"Pending"),"*.part").Single();
+            Check(cancelled.Cancelled && cancelled.Good==0 && new FileInfo(partial).Length==1048576,"pause saves prefix");
+            var reopened=new Volume(new MemoryStream(source,false),0,source.Length,true);
+            var next=new Recovery(reopened,true,true,CancellationToken.None);
+            next.Resume(cancelled.Folder);
+            var final=Path.Combine(next.Folder,"Data","z-large.dat");
+            Check(next.Good==1 && next.Continued==1 && next.ReusedBytes==1048576 && !File.Exists(partial),"byte resume");
+            Check(File.ReadAllBytes(final).SequenceEqual(source.Skip(321*4096).Take(1100000)),"resumed bytes");
+            var again=new Recovery(reopened,true,false,CancellationToken.None);
+            again.Resume(next.Folder);
+            Check(again.Reused==1 && again.Good==1 && again.ReusedBytes==1100000,"completed recheck");
+            File.WriteAllText(final,"user data");
+            var conflict=new Recovery(reopened,true,false,CancellationToken.None);
+            conflict.Resume(next.Folder);
+            Check(conflict.DestinationErrors==1 && File.ReadAllText(final)=="user data","never overwrite");
+            var wrong=new Volume(new MemoryStream(TreeLab.Sample(),false),0);
+            wrong.VolumeId="different";
+            bool denied=false;
+            try {new Recovery(wrong,true,false,CancellationToken.None).Resume(next.Folder);} catch(IOException) {denied=true;}
+            Check(denied,"reject wrong volume");
+            var corrupt=new Recovery(v,true,false,CancellationToken.None);
+            corrupt.Resume(mismatch.Folder);
+            Check(corrupt.Good==0 && corrupt.DestinationErrors==1,"reject changed partial");
+            Console.WriteLine("PASS | paused at 1 MiB, new reader resumed, verified existing, protected conflicts, rejected altered partial and wrong volume");
         }
         Console.WriteLine("PASS | alias mounts, case collision, exact name manifest, hidden filtering, SHA-256, retries, source faults, mismatch rejection, cancellation");
     }
