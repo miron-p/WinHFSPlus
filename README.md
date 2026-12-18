@@ -6,7 +6,17 @@
 
 Mount clean, journaled HFS+ volumes read-only and copy files to Windows. Windows keeps control of exFAT and NTFS partitions on the same disk.
 
-This unsigned preview is for trusted media. Install [WinFsp](https://winfsp.dev/) 2.1 or later in the 2.x series before mounting. WinHFS+ adds no service of its own.
+## Install on Windows 11 x64
+
+[Download offline Setup](https://github.com/miron-p/WinHFSPlus/releases/download/v0.14.0-preview/WinHFSPlus-0.14-preview-Setup-x64.exe) or [get the portable ZIP](https://github.com/miron-p/WinHFSPlus/releases/download/v0.14.0-preview/WinHFSPlus-0.14-preview.zip). Finish active transfers and exit WinHFS+ from the tray before updating.
+
+- Setup installs WinHFS+ for all users, adds a Start menu shortcut and includes the unmodified [WinFsp 2.2 installer](https://github.com/winfsp/winfsp/releases/tag/v2.2). Setup requests administrator privileges. It reuses compatible WinFsp 2.x installations starting at 2.1. Complete the WinFsp wizard if shown.
+- Portable ZIP users install WinFsp separately. Extract the folder and launch WinHFSPlus.exe.
+- Remove WinHFS+ through Settings > Apps > Installed apps. WinFsp stays installed for other applications.
+
+This preview and its setup program are unsigned. The enclosed WinFsp MSI is digitally signed. Use trusted media and check the published SHA-256 file before running the downloads. WinHFS+ adds no service of its own.
+
+WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos · [WinFsp repository](https://github.com/winfsp/winfsp)
 
 ![WinHFS+ Drive Manager with simulated HFS+ and exFAT partitions](Manager/DriveManager.png)
 
@@ -168,6 +178,8 @@ The program reads the HFS+ header 1024 bytes after that start. Use scan-image an
 * Further testing should cover more Mac volumes and recovery after interrupted writes.
 
 ## Rebuild and license
+
+To package the GUI after building it, run installer/build.ps1 from PowerShell with -Compiler pointing to NSIS 3.13 makensis.exe and -WinFspMsi pointing to the signed winfsp-2.2.26323.msi from the release linked above. Choose a fresh -Output directory. The script checks the MSI hash and signer before building. Use -TestOnly to generate a separate, non-elevated extraction test that skips MSI execution, registry writes and shortcuts.
 
 Run .\build.cmd to build the GUI, CLI and isolated lab on Windows x64 with the .NET Framework 4.x compiler. The script compiles all sources and runs the tests. No package restore required. The executable's file version 2.1 identifies the embedded binding ABI.
 
