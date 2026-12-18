@@ -1,4 +1,18 @@
-# WinHFS+ 0.12 preview • Mac metadata and large volumes
+# WinHFS+ 0.13 preview • Mac metadata and large volumes
+
+## Archival copy
+
+In **Copy / scan**, choose **Archival copy**. Start in an empty location on a separate disk. Keep the whole job private. Mac attributes can contain sensitive data. This format is for preservation. Copying Data alone back to a Mac will not restore metadata. Keep your original drive.
+
+- Data and LongNames contain the expanded file contents. A SHA-256 digest in manifest.jsonl covers the logical bytes.
+- Metadata contains one UTF-8 JSON record per archived file or folder. Its filename uses the eight-digit hexadecimal catalog ID followed by .json. The manifest's metadata field is the SHA-256 of that record. IDs are local to the source volume.
+- Each record stores the original catalog component, parent ID, output path, timestamps as unsigned seconds since 1904 UTC (zero means unknown), owner and group IDs, BSD flags, mode, special field, compression code and link identity. Windows does not enforce the saved Mac permissions. Target filesystems may round dates.
+- The streams array maps exact attribute names to numbered binary files alongside the JSON record. Each entry contains length and SHA-256. These files include available FinderInfo, Finder comments, tags, resource forks and other extended attributes. Binary values are preserved verbatim. Archive names never come from attribute keys.
+- Decompressed files may have both a raw compression attribute and compressed resource backing. Do not apply those directly to an expanded file. For unsupported compression the app attempts to retain available raw metadata with a null output and reports the item as unsupported. This does not recover its logical contents.
+- File hard links have distinct catalog IDs but share contentId and linkReference. The private inode directory stays hidden. Directory links and symlinks are excluded. This is not a Time Machine restore utility.
+- Resume compares completed metadata files with source bytes. Interrupted metadata streams restart individually. The latest Resume-* folder contains the updated manifest and issues. Check it even when the file itself is readable.
+
+The compression implementation follows the [decmpfs layouts](https://docs.rs/atlas-hfsplus/latest/atlas_hfsplus/compression/index.html) and [LZVN instruction format](https://github.com/lzfse/lzfse/blob/master/src/lzvn_decode_base.c). File links follow [Apple TN1150](https://developer.apple.com/library/archive/technotes/tn/tn1150.html).
 
 ## What the drive shows
 

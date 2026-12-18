@@ -22,7 +22,14 @@ sealed partial class Volume {
         Require(!dest.StartsWith(@"\\") && dest.IndexOf(':',2)<0,"Local destination filename required");
         string companion=Path.Combine(Path.GetDirectoryName(dest),"._"+Path.GetFileName(dest));
         Require(!File.Exists(dest) && !File.Exists(companion),"Destination or companion exists");
-        var map=Streams(e.Id);
+        var map=Streams(e);
+        // AppleDouble accompanies an expanded data fork. Reattaching compressed
+        // backing storage could make a restored copy internally inconsistent.
+        if(e.Content.Packed!=null) {
+            map=new Dictionary<string,Entry>(map,StringComparer.Ordinal);
+            map.Remove("com.apple.decmpfs");
+            if((e.Content.Codec&1)==0) map.Remove(Resource);
+        }
         if(map.Count==0) {Export(this,e,dest);return;}
         Require(!map.Values.Any(x=>x.Unsupported),"Unresolved metadata");
         Entry finder,resource;

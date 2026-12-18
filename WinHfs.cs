@@ -74,7 +74,7 @@ partial class WinHfs : FileSystemBase {
         if(offset>=(ulong)e.Size) return STATUS_END_OF_FILE;
         int n=(int)Math.Min(1048576UL,Math.Min(length,(ulong)e.Size-offset));
         try { Marshal.Copy(v.Read(e,(long)offset,n),0,buf,n); done=(uint)n; return 0; }
-        catch(IOException) { return STATUS_IO_DEVICE_ERROR; }
+        catch(InvalidDataException) { return STATUS_IO_DEVICE_ERROR; } catch(IOException) { return STATUS_IO_DEVICE_ERROR; }
     }
     // WinFsp resets context at each buffer boundary. Seek strictly beyond its
     // marker in the same order used by Entry.Children, even for an absent name.
@@ -105,7 +105,7 @@ partial class WinHfs : FileSystemBase {
         name=null; info=new Info(); return false;
     }
     static int Main(string[] a) {
-        Console.Error.WriteLine("WinHFS+ 0.12 preview | WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
+        Console.Error.WriteLine("WinHFS+ 0.13 preview | WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
         try {
             if(a.Length>0 && (a[0]=="metadata" || a[0]=="getattr" || a[0]=="mac-copy")) return Volume.MetadataCommand(a);
             if(a.Length==1 && a[0]=="test") { Tests.Run(); return 0; }

@@ -185,6 +185,7 @@ sealed partial class Volume {
                 LoadFolder(e.Id,e);
                 var rows=new Entry[e.Children.Count];
                 e.Children.Values.CopyTo(rows,0);
+                if(e!=privateFiles) ResolveLinks(rows);
                 while(recent.Count>0 && cachedRows+(long)rows.Length>RowBudget) Evict();
                 loaded.Add(e.Id,recent.AddFirst(new Snapshot {Id=e.Id,Internal=e.InternalCount,Rows=rows}));
                 cachedRows+=rows.Length;

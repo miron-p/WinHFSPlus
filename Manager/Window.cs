@@ -60,7 +60,7 @@ sealed partial class Manager : Form {
         fleet=model;test=testing;
         admin=testing ? !model.Items.Any(i=>i.Image) : new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
         using(var g=Graphics.FromHwnd(IntPtr.Zero)) scale=testing?1f:g.DpiX/96f;
-        AutoScaleMode=AutoScaleMode.None; Font=Face(14); Text="WinHFS+ 0.12 preview   •   Drive Manager";
+        AutoScaleMode=AutoScaleMode.None; Font=Face(14); Text="WinHFS+ 0.13 preview   •   Drive Manager";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         BackColor=Paper;ClientSize=new Size(S(812),S(590));StartPosition=FormStartPosition.CenterScreen;
@@ -185,7 +185,7 @@ sealed partial class Manager : Form {
             if(error==null) success=result+"   ·   "+elapsed.Elapsed.TotalSeconds.ToString("0.0")+" s";
             var mounted=fleet.Items.FirstOrDefault(x=>x.Mounted);
             if(mounted!=null) success+="   ·   "+mounted.Target;
-            Text="WinHFS+ 0.12 preview   •   "+(error==null?success:"Stopped: "+error);
+            Text="WinHFS+ 0.13 preview   •   "+(error==null?success:"Stopped: "+error);
         }
         busy=false;Cursor=Cursors.Default;
         if(error!=null || success!=null || fleet.Changed) Render(); else ControlsEnabled(true);

@@ -55,7 +55,7 @@ sealed partial class Manager {
     internal Form RecoveryDialog(Item item) {
         var form=new Form {Text="WinHFS+   •   Copy / scan",Icon=Icon,Font=Face(14),BackColor=Paper,
             AutoScaleMode=AutoScaleMode.None,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,
-            MinimizeBox=true,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(S(672),S(460))};
+            MinimizeBox=true,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(S(672),S(516))};
         TextAt(form,item.Name+"   ·   Read-only",24,14,622,36,21,Ink,true);
         var copy=Place(form,new RadioButton {Text="Copy and verify",Checked=true,ForeColor=Green,Font=Face(15,true)},24,55,202,30);
         var audit=Place(form,new RadioButton {Text="Scan for unreadable files",ForeColor=Ink,Font=Face(15,true)},226,55,257,30);
@@ -68,18 +68,27 @@ sealed partial class Manager {
         var outputLabel=TextAt(form,"Destination for verified files and report",24,167,624,25,14,Muted);
         var destination=Place(form,new TextBox {Font=Face(15)},24,200,510,30);
         var choose=JobButton(form,"Browse...",544,194,104);
-        var hidden=Option(form,"Include Mac hidden files and folders",24,241,608);
+        var mode=Place(form,new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Font=Face(15)},24,247,205,31);
+        mode.Items.AddRange(new object[]{"Standard copy","Archival copy"});mode.SelectedIndex=0;
+        var links=Option(form,"Preserve file hard links on NTFS",246,245,402);
+        tips.SetToolTip(links,"Editing one linked file changes all its names. Off makes independent copies.");
+        var hidden=Option(form,"Include Mac hidden files and folders",24,291,608);
         hidden.Checked=!item.HideMacFiles;
-        var help=TextAt(form,"A new folder is created on a different disk. Each copy is checked with SHA-256.",24,275,624,25,14,Ink);
-        TextAt(form,"File contents only. Mac resource forks, permissions and extended attributes are excluded.",24,300,624,26,13,Muted);
-        var state=TextAt(form,"Ready",24,331,624,52,14,Ink,true);
-        var show=JobButton(form,"Open results",24,399,145);
+        var help=TextAt(form,"A new folder is created on a different disk. Each copy is checked with SHA-256.",24,326,624,25,14,Ink);
+        var detail=TextAt(form,"",24,352,624,30,13,Muted);
+        var state=TextAt(form,"Ready",24,388,624,52,14,Ink,true);
+        var show=JobButton(form,"Open results",24,455,145);
         show.Enabled=false;
-        var close=JobButton(form,"Close",361,399,110);
-        var start=JobButton(form,"Copy and verify",480,399,168,true);
+        var close=JobButton(form,"Close",361,455,110);
+        var start=JobButton(form,"Copy and verify",480,455,168,true);
         string result=null;
         CancellationTokenSource running=null;
         EventHandler changeMode=delegate {
+            mode.Enabled=links.Enabled=copy.Checked;
+            detail.Text=resume.Checked?"The saved job decides the copy mode and hard link settings.":
+                audit.Checked?"Scans logical file contents without creating copies.":
+                links.Checked?"Linked files share edits. Other filesystems receive independent copies.":
+                "Each copy is verified with SHA-256. Hard links become independent files.";
             source.Enabled=file.Enabled=folderButton.Enabled=hidden.Enabled=!resume.Checked;
             sourceLabel.Text=resume.Checked?"Source and hidden-file settings will be read from job.json.":"Source   ·   Leave the drive selected to process the entire volume.";
             if(resume.Checked) {
@@ -90,9 +99,11 @@ sealed partial class Manager {
             }
             start.Text=copy.Checked?"Copy and verify":"Start scan";
             outputLabel.Text=copy.Checked?"Destination for verified files and report":"Destination for report";
-            help.Text=copy.Checked?"A new folder is created on a different disk. Each copy is checked with SHA-256.":"Reads every selected file and saves a report. A full drive scan can take hours.";
+            help.Text=copy.Checked?(mode.SelectedIndex==1?"Files and dates plus Mac attributes, resource forks and permissions in Metadata.":"Files with creation and modification dates. Mac metadata is excluded."):"Reads every selected file and saves a report. A full drive scan can take hours.";
         };
         copy.CheckedChanged+=changeMode;resume.CheckedChanged+=changeMode;audit.CheckedChanged+=changeMode;
+        mode.SelectedIndexChanged+=changeMode;links.CheckedChanged+=changeMode;
+        changeMode(null,EventArgs.Empty);
         file.Click+=delegate {
             using(var pick=new OpenFileDialog {InitialDirectory=root,Title="Choose a source file",RestoreDirectory=true,DereferenceLinks=false})
                 if(pick.ShowDialog(form)==DialogResult.OK) source.Text=pick.FileName;
@@ -117,7 +128,7 @@ sealed partial class Manager {
         start.Click+=async delegate {
             if(running!=null) return;
             running=new CancellationTokenSource();
-            var controls=new Control[]{copy,resume,audit,source,file,folderButton,destination,choose,hidden,start};
+            var controls=new Control[]{copy,resume,audit,source,file,folderButton,destination,choose,hidden,mode,links,start};
             foreach(var c in controls) c.Enabled=false;
             close.Text=audit.Checked?"Cancel":"Pause";show.Enabled=false;result=null;
             state.ForeColor=Ink;state.Text="Checking selection...";
@@ -127,7 +138,7 @@ sealed partial class Manager {
                     bool continuing=resume.Checked;
                     string relative=continuing?null:SourcePath(root,source.Text);
                     string to=destination.Text;
-                    job=new Recovery(item.RecoverySource,!audit.Checked,hidden.Checked,running.Token);
+                    job=new Recovery(item.RecoverySource,!audit.Checked,hidden.Checked,running.Token) {Archive=copy.Checked && mode.SelectedIndex==1,PreserveLinks=copy.Checked && links.Checked};
                     timer.Tick+=delegate {if(!running.IsCancellationRequested) state.Text=job.Progress;};
                     timer.Start();
                     await Task.Run(delegate {

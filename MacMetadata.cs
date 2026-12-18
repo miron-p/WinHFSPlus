@@ -25,6 +25,7 @@ sealed partial class Volume {
     // Open handles keep the inline FinderInfo and resource descriptor even if
     // their parent listing is evicted. External attribute pages are reloadable.
     public Dictionary<string,Entry> Streams(Entry entry) {
+        entry=entry.Content;
         if(!lazy) return Streams(entry.Id);
         lock(indexLock) {
             uint id=entry.Id;
@@ -167,7 +168,7 @@ sealed partial class Volume {
             var v=new Volume(s,args.Length==count?0:long.Parse(args[count]));
             var e=v.Find(args[2]);Require(e!=null,"Path not found");
             if(copy) {v.MacCopy(e,args[3]);return 0;}
-            var map=v.Streams(e.Id);
+            var map=v.Streams(e);
             if(get) {
                 Entry f;Require(map.TryGetValue(args[3],out f),"No such attribute or resource fork");
                 Export(v,f,args[4]);

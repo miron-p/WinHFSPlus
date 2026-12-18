@@ -13,7 +13,11 @@ sealed class Entry {
     public bool MacHidden {get{return Invisible || CatalogName.StartsWith(".",StringComparison.Ordinal);}}
     public long Size,Mapped,InlineAt=-1;
     public byte[] Inline,FinderBytes;
-    public Entry ResourceEntry;
+    public Entry ResourceEntry, Inode, Packed;
+    public uint LinkRef, Codec, Owner, Group, Changed, Accessed, Backup, Special;
+    public int Mode, Flags;
+    public long Table,PayloadEnd;
+    public Entry Content {get{return Inode??this;}}
     internal void ReleaseIndex() {children=null;}
 #if WRITE_LAB
     public long Record;
@@ -102,10 +106,12 @@ sealed partial class Volume {
             Require(nodes.TryGetValue(e.Parent,out parent) && parent.Directory,"Invalid parent");
             Link(parent,e);
         }
+        ResolveLinks(nodes.Values);
     }
     void Link(Entry parent,Entry e) {
         if(e.Parent==2 && (e.Name==".journal" || e.Name==".journal_info_block" ||
             e.Name==".HFS+ Private Directory Data\r" || e.Name=="\0\0\0\0HFS+ Private Data")) {
+            if(e.Directory && e.Name=="\0\0\0\0HFS+ Private Data") privateFiles=e;
             if(lazy) nodes.Remove(e.Id);
             parent.InternalCount++;Skipped++;return;
         }
@@ -146,6 +152,8 @@ sealed partial class Volume {
     public void ReadInto(Entry e,long offset,byte[] b,int count) {
         if(e.Unsupported || e.Directory) throw new NotSupportedException();
         Require(offset>=0 && count>=0 && offset<=e.Size-count && count<=b.Length,"Invalid file range");
+        e=e.Content;
+        if(e.Packed!=null) {Expand(e,offset,b,count);return;}
         if(e.InlineAt>=0) {ReadInto(Attributes,e.InlineAt+offset,b,count);return;}
         int pos=0;
         if(e.Inline!=null) {Array.Copy(e.Inline,offset,b,0,count);return;}
@@ -168,6 +176,8 @@ sealed partial class Volume {
                 var e=new Entry { Directory=type==1, ChildCount=type==1?U32(b,p+4):0, Parent=U32(b,start+2), Id=U32(b,p+8),
                     Invisible=(U16(b,p+56)&0x4000)!=0,
                     Created=U32(b,p+12), Modified=U32(b,p+16),
+                    Changed=U32(b,p+20),Accessed=U32(b,p+24),Backup=U32(b,p+28),
+                    Owner=U32(b,p+32),Group=U32(b,p+36),Flags=U16(b,p+40),Mode=U16(b,p+42),Special=U32(b,p+44),
                     Name=normalized, OriginalName=normalized==rawName?null:rawName };
 #if WRITE_LAB
                 e.Record=offset+p;
@@ -175,9 +185,11 @@ sealed partial class Volume {
                 LoadFinder(e,b,p);
                 if(!e.Directory) {
                     int mode=U16(b,p+42)&0xf000;
-                    e.Unsupported=(mode!=0 && mode!=0x8000) || (b[p+41]&32)!=0 ||
+                    e.Unsupported=(mode!=0 && mode!=0x8000) ||
                         U32(b,p+48)==0x686c6e6b || U32(b,p+48)==0x66647270;
                     if(e.Unsupported) e.UnsupportedReason=(b[p+41]&32)!=0?"Mac compression":mode==0xa000?"Symbolic link":"Hard link or special file";
+                    if(U32(b,p+48)==0x686c6e6b && U32(b,p+52)==0x6866732b && (mode==0 || mode==0x8000) && U64(b,p+88)==0 && U64(b,p+168)==0)
+                        e.LinkRef=e.Special;
                     Fork(e,b,p+88,e.Id);
                     if(e.Unsupported && e.UnsupportedReason==null) e.UnsupportedReason="Unresolved data fork extents";
                     if(U64(b,p+168)!=0 || U32(b,p+180)!=0) {
@@ -186,6 +198,7 @@ sealed partial class Volume {
                         if(lazy) {resource.Id=e.Id;resource.Name=Resource;e.ResourceEntry=resource;}
                         else AddMeta(e.Id,Resource,resource);
                     }
+                    if(!e.Unsupported && (e.Flags&32)!=0) PrepareCompression(e);
                 }
                 Require(!nodes.ContainsKey(e.Id),"Duplicate catalog ID");
                 nodes.Add(e.Id,e);

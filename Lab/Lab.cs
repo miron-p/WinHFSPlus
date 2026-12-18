@@ -64,7 +64,7 @@ static class Lab {
         return path;
     }
     static int Main(string[] a) {
-        Console.WriteLine("WinHFS+ Lab 0.12 preview | Experimental clone writes only\nWinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
+        Console.WriteLine("WinHFS+ Lab 0.13 preview | Experimental clone writes only\nWinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos\nhttps://github.com/winfsp/winfsp");
         try {
             if(a.Length==0) {
                 var folder=AppDomain.CurrentDomain.BaseDirectory;

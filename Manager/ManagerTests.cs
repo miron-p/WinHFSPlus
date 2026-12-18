@@ -53,6 +53,7 @@ static class ManagerTests {
                 var dest=Directory.CreateDirectory(Path.GetFullPath("dialog-"+Guid.NewGuid().ToString("N")));
                 var inputs=job.Controls.OfType<TextBox>().ToArray();
                 inputs[1].Text=dest.FullName;
+                job.Controls.OfType<ComboBox>().Single().SelectedIndex=1;
                 var start=job.Controls.OfType<Button>().Single(x=>x.Text=="Copy and verify");
                 start.PerformClick();
                 var clock=System.Diagnostics.Stopwatch.StartNew();
@@ -62,6 +63,7 @@ static class ManagerTests {
                 var summary=File.ReadAllText(Directory.GetFiles(dest.FullName,"summary.txt",SearchOption.AllDirectories).Single());
                 Check(summary.Contains("0 failed"),summary);
                 var results=Directory.GetDirectories(dest.FullName).Single();
+                Check(Directory.GetFiles(Path.Combine(results,"Metadata"),"*.json").Length>=3,"GUI archive");
                 job.Controls.OfType<RadioButton>().Single(x=>x.Text=="Resume copy").Checked=true;
                 inputs[1].Text=results;start.PerformClick();clock.Restart();
                 while(!start.Enabled && clock.ElapsedMilliseconds<20000) {Application.DoEvents();System.Threading.Thread.Sleep(20);}
@@ -75,6 +77,7 @@ static class ManagerTests {
     }
     public static int Run() {
         try {
+            ArchiveTests.Run();
             RecoveryTests.Run();
             if(File.Exists("original.img")) try {CheckImages("original.img");} finally {Item.ClearTestSettings();}
             var attached=new List<Source>();

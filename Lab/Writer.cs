@@ -16,7 +16,7 @@ sealed partial class Volume {
     public void ValidateWrite(Entry target,Journal log,long info) {
         Require(Overflow.Count==0 && Attributes.Size==0,"Use workspace mode for advanced metadata");
         Require(origin==0 && Capacity==source.Length && Journaled,"Expected a raw journaled volume");
-        Require(target!=null && target.Id>=16 && !target.Unsupported && !target.Directory &&
+        Require(target!=null && target.Id>=16 && !target.Unsupported && target.Packed==null && target.Inode==null && !target.Directory &&
             target.Size>0 && target.Runs.Count>0,"Select a nonempty ordinary file");
         Entry ancestor=target;
         for(int depth=0;ancestor!=Root;depth++) {

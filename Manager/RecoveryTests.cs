@@ -88,7 +88,7 @@ static class RecoveryTests {
         Check(mismatch.Good==0 && mismatch.DestinationErrors==1 && !Directory.GetFiles(mismatch.Folder,"*.txt",SearchOption.AllDirectories).Any(p=>p.EndsWith("after.txt")) &&
             !Directory.GetFiles(mismatch.Folder,"partial-*").Any(),"corrupt output published");
         using(var cts=new CancellationTokenSource()) {
-            var cancelled=new Recovery(v,true,false,cts.Token);
+            var cancelled=new Recovery(v,true,false,cts.Token){Archive=true};
             cancelled.AfterWrite=n=>cts.Cancel();
             cancelled.Run(@"\z-large.dat",dir);
             var partial=Directory.GetFiles(Path.Combine(cancelled.Folder,"Pending"),"*.part").Single();
@@ -97,7 +97,7 @@ static class RecoveryTests {
             var next=new Recovery(reopened,true,true,CancellationToken.None);
             next.Resume(cancelled.Folder);
             var final=Path.Combine(next.Folder,"Data","z-large.dat");
-            Check(next.Good==1 && next.Continued==1 && next.ReusedBytes==1048576 && !File.Exists(partial),"byte resume");
+            Check(next.Archive && next.Archived==1 && next.Good==1 && next.Continued==1 && next.ReusedBytes==1048576 && !File.Exists(partial),"byte resume");
             Check(File.ReadAllBytes(final).SequenceEqual(source.Skip(321*4096).Take(1100000)),"resumed bytes");
             var again=new Recovery(reopened,true,false,CancellationToken.None);
             again.Resume(next.Folder);
